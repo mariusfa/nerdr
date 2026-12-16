@@ -75,6 +75,14 @@ fn main() {
         }
         diff::setup(settings::Saved::load().font_size(), cx);
         cx.on_action(|_: &Quit, cx| cx.quit());
+        // Without a Dock to open the next window, a process with none left is lost.
+        #[cfg(not(target_os = "macos"))]
+        cx.on_window_closed(|cx| {
+            if cx.windows().is_empty() {
+                cx.quit();
+            }
+        })
+        .detach();
         cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
         cx.set_menus(vec![Menu { name: "nerdr".into(), items: vec![MenuItem::action("Avslutt nerdr", Quit)] }]);
         if !open_window(cx, target, Some(link)) {

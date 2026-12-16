@@ -17,3 +17,7 @@ gpui = { version = "0.2.2", default-features = false, features = ["font-kit", "r
 nerdr-core-protocol = { path = "../core/crates/protocol" }
 nerdr-kjerne = { path = "../kjerne" }
 serde_json = "1"
+
+# Without them GPUI picks its headless platform on Linux and no window opens.
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui = { version = "0.2.2", features = ["wayland", "x11"] }
