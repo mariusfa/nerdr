@@ -1,6 +1,7 @@
 {
   "sesjoner": [
     {
+      "agent": "claude",
       "branch": null,
       "endret": 0,
       "forelder": null,
@@ -19,6 +20,7 @@
       "vindu": "0"
     },
     {
+      "agent": "claude",
       "branch": null,
       "endret": 1700000007000,
       "forelder": null,
@@ -37,6 +39,7 @@
       "vindu": "0"
     },
     {
+      "agent": "claude",
       "branch": "main",
       "endret": 1700000001000,
       "forelder": null,
@@ -55,6 +58,7 @@
       "vindu": "0"
     },
     {
+      "agent": "claude",
       "branch": "main",
       "endret": 1700000004000,
       "forelder": "t1",
@@ -73,6 +77,7 @@
       "vindu": "0"
     },
     {
+      "agent": "claude",
       "branch": null,
       "endret": 1700000003000,
       "forelder": null,
@@ -91,6 +96,7 @@
       "vindu": "0"
     },
     {
+      "agent": "claude",
       "branch": "main",
       "endret": 1700000006000,
       "forelder": null,
@@ -109,6 +115,7 @@
       "vindu": "2"
     },
     {
+      "agent": "claude",
       "branch": "main",
       "endret": 1700000005000,
       "forelder": null,
@@ -127,6 +134,7 @@
       "vindu": "0"
     },
     {
+      "agent": "claude",
       "branch": "main",
       "endret": 1700000007500,
       "forelder": null,

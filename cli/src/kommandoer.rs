@@ -318,6 +318,7 @@ fn liste_json(oppføringer: &[&Oppføring]) -> Value {
                 "samtale": c.conversation,
                 "sett": t.labels.seen.map(Timestamp::millis),
                 "forelder": t.labels.parent,
+                "agent": t.agent_kind().map(AgentKind::as_str),
             })
         })
         .collect();

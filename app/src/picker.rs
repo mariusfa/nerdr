@@ -8,6 +8,7 @@ use gpui::{
 use crate::scale::px;
 use crate::shortcuts::{self, Command};
 use nerdr_client::search::{Candidate, Search};
+use nerdr_client::terminal::AgentKind;
 
 use crate::field::Field;
 
@@ -26,11 +27,16 @@ pub(crate) enum Run {
 pub struct Picker {
     pub search: Search,
     pub field: Field,
+    pub agent: AgentKind,
 }
 
 impl Picker {
-    pub fn new(search: Search) -> Picker {
-        Picker { search, field: Field::default() }
+    pub fn new(search: Search, agent: AgentKind) -> Picker {
+        Picker { search, field: Field::default(), agent }
+    }
+
+    pub fn toggle_agent(&mut self) {
+        self.agent = self.agent.toggle();
     }
 
     /// The text is typed again in this picker, as when you go from one tab to another.
@@ -155,15 +161,46 @@ pub fn render(view: &TerminalView, picker: &Picker, cx: &mut Context<TerminalVie
     } else {
         format!("{} treff", hits.len()).into()
     };
-    let hints: Vec<AnyElement> = if hits.is_empty() && velger.conversations_mode && !query.is_empty() {
+    let mut hints: Vec<AnyElement> = if hits.is_empty() && velger.conversations_mode && !query.is_empty() {
         vec![l.hint(shortcuts::keys(Command::New), "Ny", false)]
     } else if hits.is_empty() {
         vec![l.hint(&["⎋"], "Lukk", false)]
     } else {
         vec![l.hint(&["↑", "↓"], "Velg", false), l.hint(&["⏎"], if velger.conversations_mode { "Fortsett" } else { "Start" }, true)]
     };
+    let meta_left: AnyElement = if velger.conversations_mode {
+        div().child(status).into_any_element()
+    } else {
+        hints.insert(0, l.hint(&["⇥"], "Bytt agent", false));
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(status)
+            .child(
+                div()
+                    .px(px(6.0))
+                    .py(px(1.0))
+                    .rounded(px(5.0))
+                    .bg(l.selected)
+                    .text_size(px(11.5))
+                    .cursor_pointer()
+                    .child(picker.agent.display_name())
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|view, _: &MouseDownEvent, _, cx| {
+                            if let Some(p) = &mut view.picker {
+                                p.toggle_agent();
+                            }
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    ),
+            )
+            .into_any_element()
+    };
 
-    let panel = l.panel(theme).child(search).when(!hits.is_empty(), |d| d.child(list)).child(l.meta(status, hints));
+    let panel = l.panel(theme).child(search).when(!hits.is_empty(), |d| d.child(list)).child(l.meta(meta_left, hints));
     popup::overlay(theme, panel, |view| view.picker = None, cx)
 }
 
