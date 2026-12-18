@@ -15,7 +15,7 @@ use crate::id::{SessionId, TerminalId};
 use crate::launch::{self, Launch};
 use crate::link::{self, ConnectError, IfDown};
 use crate::roster::Roster;
-use crate::terminal::{PARENT, Terminal, mark_conversation};
+use crate::terminal::{AgentKind, PARENT, Terminal, mark_conversation};
 
 /// The label for each Claude whose conversation is not the one the registry has. The next
 /// core cannot look in the registry, since the processes are gone. A Claude in a shell is
@@ -92,12 +92,18 @@ pub fn plan(previous: &Previous, claude_code: &ClaudeCode, env: &BTreeMap<String
 
 /// In the folder the conversation is under, since that is where `--resume` looks for it.
 fn claude(t: &Terminal, old: &proto::Terminal, claude_code: &ClaudeCode) -> Option<StartParams> {
+    let agent = t.agent_kind().unwrap_or_default();
+    if agent == AgentKind::Antigravity {
+        let folder = [&old.cwd, &old.start_cwd].into_iter().map(Path::new).find(|f| f.is_dir())?;
+        let launch = Launch { agent, conversation: t.labels.conversation.as_ref(), ..Launch::default() };
+        return Some(StartParams { session_name: None, ..launch::claude(folder, launch) });
+    }
     let conversation = t.labels.conversation.as_ref()?;
     let folder = claude_code.find(conversation).map_or_else(|| PathBuf::from(&old.start_cwd), |c| c.folder);
     if !folder.is_dir() {
         return None;
     }
-    let launch = Launch { conversation: Some(conversation), ..Launch::default() };
+    let launch = Launch { agent, conversation: Some(conversation), ..Launch::default() };
     Some(StartParams { session_name: None, ..launch::claude(&folder, launch) })
 }
 
@@ -227,6 +233,20 @@ mod tests {
         let (steps, skipped) = plan(&p, &nowhere(), &BTreeMap::new());
         assert!(steps.is_empty());
         assert_eq!(skipped, 2);
+    }
+
+    #[test]
+    fn an_antigravity_terminal_restarts_with_agy() {
+        let agy = [BY_NERDR, FOR_CLAUDE, ("nerdr.agent", "agy"), ("nerdr.samtale", "conv-1")];
+        let agy_without_conv = [BY_NERDR, FOR_CLAUDE, ("nerdr.agent", "agy")];
+        let p = previous(vec![core_terminal("t1", "/tmp", &agy), core_terminal("t2", "/tmp", &agy_without_conv)]);
+        let (steps, skipped) = plan(&p, &nowhere(), &BTreeMap::new());
+        assert_eq!(skipped, 0);
+        let [first, second] = &steps[..] else { panic!("{steps:?}") };
+        assert_eq!(first.params.command[5], "agy");
+        assert!(first.params.command.windows(2).any(|a| a == ["--conversation", "conv-1"]));
+        assert_eq!(second.params.command[5], "agy");
+        assert!(!second.params.command.iter().any(|a| a == "--conversation"));
     }
 
     #[test]

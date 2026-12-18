@@ -7,6 +7,7 @@ use nerdr_core_protocol::terminal::StartParams;
 use nerdr_client::id::ConversationId;
 use nerdr_client::launch::{self, ChatFolderError, Launch};
 use nerdr_client::search::Roots;
+use nerdr_client::terminal::AgentKind;
 use serde_json::json;
 use ratatui::crossterm::event::{KeyEvent, KeyModifiers};
 use std::collections::HashSet;
@@ -23,7 +24,11 @@ impl App {
     /// terminal, og nerdr går inn i den.
     pub(crate) fn start_claude(&mut self, mappe: PathBuf, samtale: Option<&str>) {
         let samtale = samtale.and_then(ConversationId::parse);
-        self.start(launch::claude(&mappe, Launch { conversation: samtale.as_ref(), ..Launch::default() }), Svar::Startet);
+        let agent = if samtale.is_some() { AgentKind::Claude } else { AgentKind::from_env() };
+        self.start(
+            launch::claude(&mappe, Launch { agent, conversation: samtale.as_ref(), ..Launch::default() }),
+            Svar::Startet,
+        );
     }
 
     pub(crate) fn start(&mut self, mut params: StartParams, svar: Svar) {

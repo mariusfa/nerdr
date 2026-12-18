@@ -10,7 +10,7 @@ use nerdr_core_protocol::terminal::StartParams;
 
 use crate::dirs;
 use crate::id::{ConversationId, SessionId, TerminalId};
-use crate::terminal::Labels;
+use crate::terminal::{AgentKind, Labels};
 
 /// Why the chat folder could not be made. The views write the text.
 #[derive(Debug)]
@@ -50,16 +50,18 @@ pub fn chat_folder() -> Result<PathBuf, ChatFolderError> {
 const INSTRUCTIONS: &str = include_str!("chat.md");
 
 fn write_instructions(folder: &Path) -> io::Result<()> {
-    let file = folder.join("CLAUDE.md");
-    if fs::read_to_string(&file).ok().as_deref() != Some(INSTRUCTIONS) {
-        fs::write(file, INSTRUCTIONS)?;
+    for name in ["CLAUDE.md", "AGENTS.md"] {
+        let file = folder.join(name);
+        if fs::read_to_string(&file).ok().as_deref() != Some(INSTRUCTIONS) {
+            fs::write(file, INSTRUCTIONS)?;
+        }
     }
     Ok(())
 }
 
 /// The name a new session asks for. The core adds `-2`, `-3` when it is taken.
-fn session_name(folder: &Path) -> String {
-    folder.file_name().map_or_else(|| "claude".into(), |n| n.to_string_lossy().into())
+fn session_name(folder: &Path, agent: AgentKind) -> String {
+    folder.file_name().map_or_else(|| agent.command_name().into(), |n| n.to_string_lossy().into())
 }
 
 /// The core's own environment is from when it started, so a `PATH` or a token
@@ -72,10 +74,12 @@ pub fn own_env() -> BTreeMap<String, String> {
         .collect()
 }
 
-/// How the Claude is started. Without anything it is a new conversation without
+/// How the agent is started. Without anything it is a new conversation without
 /// a name.
 #[derive(Clone, Copy, Default)]
 pub struct Launch<'a> {
+    /// Which agent CLI to start.
+    pub agent: AgentKind,
     /// An earlier conversation that continues.
     pub conversation: Option<&'a ConversationId>,
     pub name: Option<&'a str>,
@@ -86,8 +90,8 @@ pub struct Launch<'a> {
 }
 
 /// The arguments to `terminal.start`. A logged-in, interactive shell reads the
-/// startup file, so a `claude` function there works, and the arguments reach
-/// `claude` as `"$@"` without being quoted.
+/// startup file, so a shell function works, and the arguments reach the agent
+/// CLI as `"$@"` without being quoted.
 fn command(launch: Launch) -> Vec<String> {
     command_in(&users_shell(), launch)
 }
@@ -97,26 +101,45 @@ fn users_shell() -> String {
 }
 
 fn command_in(shell: &str, launch: Launch) -> Vec<String> {
-    let mut out: Vec<String> =
-        [shell, "-l", "-i", "-c", r#"claude "$@""#, "claude"].into_iter().map(String::from).collect();
-    if let Some(id) = launch.conversation {
-        out.extend(["--resume".into(), id.to_string()]);
+    match launch.agent {
+        AgentKind::Claude => {
+            let mut out: Vec<String> =
+                [shell, "-l", "-i", "-c", r#"claude "$@""#, "claude"].into_iter().map(String::from).collect();
+            if let Some(id) = launch.conversation {
+                out.extend(["--resume".into(), id.to_string()]);
+            }
+            if let Some(name) = launch.name {
+                out.extend(["-n".into(), name.into()]);
+            }
+            out.extend(launch.prompt.map(String::from));
+            out
+        }
+        AgentKind::Antigravity => {
+            let mut out: Vec<String> =
+                [shell, "-l", "-i", "-c", r#"agy "$@""#, "agy"].into_iter().map(String::from).collect();
+            if let Some(id) = launch.conversation {
+                out.extend(["--conversation".into(), id.to_string()]);
+            }
+            if let Some(prompt) = launch.prompt {
+                out.extend(["-i".into(), prompt.into()]);
+            }
+            out
+        }
     }
-    if let Some(name) = launch.name {
-        out.extend(["-n".into(), name.into()]);
-    }
-    out.extend(launch.prompt.map(String::from));
-    out
 }
 
-/// A Claude in a new session. Without a name the session is named after the folder.
+/// An agent in a new session. Without a name the session is named after the folder.
 pub fn claude(folder: &Path, launch: Launch) -> StartParams {
+    let mut env = own_env();
+    if launch.agent == AgentKind::Antigravity {
+        env.entry("AGY_CLI_OSC7501".into()).or_insert_with(|| "on".into());
+    }
     StartParams {
         command: command(launch),
         cwd: folder.display().to_string(),
-        labels: Labels::for_claude_start(launch.parent),
-        session_name: Some(launch.name.map_or_else(|| session_name(folder), String::from)),
-        env: Some(own_env()),
+        labels: Labels::for_agent_start(launch.agent, launch.parent),
+        session_name: Some(launch.name.map_or_else(|| session_name(folder, launch.agent), String::from)),
+        env: Some(env),
         ..StartParams::default()
     }
 }
@@ -144,13 +167,15 @@ mod tests {
         fs::write(folder.join("CLAUDE.md"), "old").unwrap();
         write_instructions(&folder).unwrap();
         assert_eq!(fs::read_to_string(folder.join("CLAUDE.md")).unwrap(), INSTRUCTIONS);
+        assert_eq!(fs::read_to_string(folder.join("AGENTS.md")).unwrap(), INSTRUCTIONS);
         fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]
     fn session_name_is_the_folder_name() {
-        assert_eq!(session_name(Path::new("/h/git/nit.æ")), "nit.æ");
-        assert_eq!(session_name(Path::new("/")), "claude");
+        assert_eq!(session_name(Path::new("/h/git/nit.æ"), AgentKind::Claude), "nit.æ");
+        assert_eq!(session_name(Path::new("/"), AgentKind::Claude), "claude");
+        assert_eq!(session_name(Path::new("/"), AgentKind::Antigravity), "agy");
     }
 
     #[test]
@@ -164,7 +189,7 @@ mod tests {
     fn command_gives_the_arguments_unchanged_to_claude() {
         let prompt = "it's $HOME, `ls` og \"to\"\nlinjer \\ ! *";
         let conversation = ConversationId::parse("abc").unwrap();
-        let launch = Launch { conversation: Some(&conversation), name: Some("ticket 11"), prompt: Some(prompt), parent: None };
+        let launch = Launch { agent: AgentKind::Claude, conversation: Some(&conversation), name: Some("ticket 11"), prompt: Some(prompt), parent: None };
         let command = command_in("/bin/zsh", launch);
         assert_eq!(command[..4], ["/bin/zsh", "-l", "-i", "-c"]);
         let script = command[4].replacen("claude", r"printf '%s\0'", 1);
@@ -172,6 +197,30 @@ mod tests {
         let args: Vec<String> = String::from_utf8(out.stdout).unwrap().split_terminator('\0').map(String::from).collect();
         assert_eq!(args, ["--resume", "abc", "-n", "ticket 11", prompt]);
         assert_eq!(command_in("sh", Launch::default()).len(), 6);
+    }
+
+    #[test]
+    fn command_gives_the_arguments_unchanged_to_antigravity() {
+        let prompt = "it's $HOME, `ls` og \"to\"\nlinjer \\ ! *";
+        let conversation = ConversationId::parse("abc").unwrap();
+        let launch = Launch {
+            agent: AgentKind::Antigravity,
+            conversation: Some(&conversation),
+            name: Some("ticket 11"),
+            prompt: Some(prompt),
+            parent: None,
+        };
+        let command = command_in("/bin/zsh", launch);
+        assert_eq!(command[..4], ["/bin/zsh", "-l", "-i", "-c"]);
+        assert_eq!(command[5], "agy");
+        let script = command[4].replacen("agy", r"printf '%s\0'", 1);
+        let out = std::process::Command::new("sh").args(["-c", &script]).args(&command[5..]).output().unwrap();
+        let args: Vec<String> = String::from_utf8(out.stdout).unwrap().split_terminator('\0').map(String::from).collect();
+        assert_eq!(args, ["--conversation", "abc", "-i", prompt]);
+        let params = claude(Path::new("/h/nerdr"), launch);
+        assert_eq!(params.session_name.as_deref(), Some("ticket 11"));
+        assert_eq!(Labels::parse(&params.labels).agent, Some(AgentKind::Antigravity));
+        assert_eq!(params.env.as_ref().and_then(|e| e.get("AGY_CLI_OSC7501")).map(String::as_str), Some("on"));
     }
 
     #[test]

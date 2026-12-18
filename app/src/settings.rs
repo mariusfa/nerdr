@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use gpui::{Context, Div, Keystroke, MouseButton, MouseDownEvent, SharedString, TextSystem, Window, div, prelude::*};
+use nerdr_client::terminal::{AGENT_ENV, AgentKind};
 
 use crate::popup::{self, Look};
 use crate::scale::px;
@@ -42,6 +43,15 @@ impl Saved {
         let size = |s: &str| s.parse().ok().filter(|s: &f32| (MIN_FONT_SIZE..=MAX_FONT_SIZE).contains(s));
         std::env::var("NERDR_FONT_SIZE").ok().and_then(|s| size(&s)).or_else(|| self.get("font_size").and_then(size)).unwrap_or(DEFAULT_FONT_SIZE)
     }
+
+    /// `NERDR_AGENT` wins, since it is set for one start.
+    pub fn agent(&self) -> AgentKind {
+        std::env::var(AGENT_ENV)
+            .ok()
+            .and_then(|v| AgentKind::parse(&v))
+            .or_else(|| self.get("agent").and_then(AgentKind::parse))
+            .unwrap_or_default()
+    }
 }
 
 fn parse(text: &str) -> HashMap<String, String> {
@@ -69,7 +79,7 @@ fn copy_old(new: &Path) {
 
 /// What `save_settings` writes. A line with another key is kept, so a setting from a newer
 /// build is still there after an older one has saved.
-const KEYS: [&str; 11] = ["theme", "groups", "look", "said", "batches", "folded", "updates", "restore", "skipped", "font", "font_size"];
+const KEYS: [&str; 12] = ["theme", "groups", "look", "said", "batches", "folded", "updates", "restore", "agent", "skipped", "font", "font_size"];
 
 pub fn save(text: &str) {
     if let Some(file) = file() {
@@ -120,17 +130,19 @@ enum Row {
     Groups,
     Batches,
     Updates,
+    Agent,
     Restore,
 }
 
-const ROWS: [Row; 9] = [Row::Font, Row::Size, Row::Theme, Row::Color, Row::Replies, Row::Groups, Row::Batches, Row::Updates, Row::Restore];
+const ROWS: [Row; 10] =
+    [Row::Font, Row::Size, Row::Theme, Row::Color, Row::Replies, Row::Groups, Row::Batches, Row::Updates, Row::Agent, Row::Restore];
 
 /// In the order of `ROWS`, so moving up and down goes from one to the next.
 const SECTIONS: [(&str, &[Row]); 4] = [
     ("Skrift", &[Row::Font, Row::Size]),
     ("Visning", &[Row::Theme, Row::Color, Row::Replies, Row::Groups, Row::Batches]),
     ("Oppdateringer", &[Row::Updates]),
-    ("Oppstart", &[Row::Restore]),
+    ("Oppstart", &[Row::Agent, Row::Restore]),
 ];
 
 impl TerminalView {
@@ -202,6 +214,13 @@ impl TerminalView {
             Row::Groups => self.toggle_groups(),
             Row::Batches => self.toggle_batches(window, cx),
             Row::Updates => crate::update::set_updates(self, self.updates != Some(true), cx),
+            Row::Agent => {
+                self.agent = match self.agent {
+                    AgentKind::Claude => AgentKind::Antigravity,
+                    AgentKind::Antigravity => AgentKind::Claude,
+                };
+                self.save_settings();
+            }
             Row::Restore => {
                 self.restore = !self.restore;
                 self.save_settings();
@@ -220,6 +239,7 @@ impl TerminalView {
             Row::Groups => SharedString::from(if self.by_state { "Venter, jobber, ledige" } else { "Aktive og ferdige" }),
             Row::Batches => on(self.batches),
             Row::Updates => on(self.updates == Some(true)),
+            Row::Agent => SharedString::from(self.agent.display_name()),
             Row::Restore => on(self.restore),
         }
     }
@@ -235,6 +255,7 @@ fn label(row: Row) -> (&'static str, Option<&'static str>) {
         Row::Groups => ("Grupper", None),
         Row::Batches => ("Kull", None),
         Row::Updates => ("Se etter oppdateringer", None),
+        Row::Agent => ("Agent", None),
         Row::Restore => ("Åpne sesjoner igjen etter omstart", None),
     }
 }

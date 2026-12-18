@@ -14,7 +14,7 @@ use nerdr_client::list::{Card, Pins};
 use nerdr_client::roster::Roster;
 use nerdr_client::search::{ROOTS_VARIABLE, Roots, Search};
 use nerdr_client::launch::{self, Launch};
-use nerdr_client::terminal::Labels;
+use nerdr_client::terminal::{AgentKind, Labels};
 
 use crate::picker::Picker;
 
@@ -159,6 +159,8 @@ pub struct TerminalView {
     pub announced: Option<String>,
     /// Start what the previous core ran, when the core has just started.
     pub restore: bool,
+    /// Which agent CLI new sessions launch (`claude` or `agy`).
+    pub agent: AgentKind,
     /// Until it is done, an empty list is not a reason to start a shell.
     restoring: bool,
     /// The link under the mouse while Cmd is held, and the pane it is in.
@@ -244,6 +246,7 @@ impl TerminalView {
             checking: false,
             announced: None,
             restore: saved.get("restore") == Some("on"),
+            agent: saved.agent(),
             restoring: false,
             link: None,
             _picker_reader: None,
@@ -385,7 +388,8 @@ impl TerminalView {
         p.field.selected = i;
         let Some((folder, conversation)) = p.search.hit(i).map(|k| (k.folder.clone(), k.conversation.clone())) else { return };
         self.picker = None;
-        self.start(launch::claude(&folder, Launch { conversation: conversation.as_ref(), ..Launch::default() }), window, cx);
+        let agent = if conversation.is_some() { AgentKind::Claude } else { self.agent };
+        self.start(launch::claude(&folder, Launch { agent, conversation: conversation.as_ref(), ..Launch::default() }), window, cx);
     }
 
     /// `None` goes back to the size the app started with.
@@ -655,6 +659,7 @@ impl TerminalView {
             text += &format!("updates={}\n", if on { "on" } else { "off" });
         }
         text += &format!("restore={}\n", if self.restore { "on" } else { "off" });
+        text += &format!("agent={}\n", self.agent.as_str());
         if let Some(v) = &self.skipped {
             text += &format!("skipped={v}\n");
         }

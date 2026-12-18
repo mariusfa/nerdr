@@ -90,7 +90,7 @@ impl TerminalView {
         match launch::chat_folder() {
             Ok(folder) => {
                 let prompt = (!task.is_empty()).then_some(task);
-                self.start(launch::claude(&folder, Launch { prompt, ..Launch::default() }), window, cx);
+                self.start(launch::claude(&folder, Launch { agent: self.agent, prompt, ..Launch::default() }), window, cx);
             }
             Err(e) => {
                 let why = match e {

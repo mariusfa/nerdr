@@ -52,9 +52,10 @@ pub fn tekst() -> String {
          nerdr forklar                     hvordan nerdr brukes, skrevet for en agent\n       \
          nerdr liste [--json]              Claude-ene i kjernen, med tilstand og terminal\n       \
          nerdr samtaler [--json]           tidligere samtaler, nyest først, med id\n       \
-         nerdr ny <mappe> [--json]         start en Claude i mappa\n       \
-         nerdr ny --chat                   start en Claude uten prosjekt\n       \
+         nerdr ny <mappe> [--json]         start en agent i mappa\n       \
+         nerdr ny --chat                   start en agent uten prosjekt\n       \
          nerdr ny --fortsett <id> [mappe]  fortsett en samtale, i mappa den hørte til\n       \
+         nerdr ny … --agent <claude|agy>   velg agent (standard fra NERDR_AGENT, ellers claude)\n       \
          nerdr ny … --navn <navn>          med et navn, som claude -n\n       \
          nerdr ny … -- <prompt>            med den første meldingen\n       \
          nerdr diff [mappe | pr-lenke]     vis diffen i nerdr-app, med kommentarer til Claude-en her\n       \
