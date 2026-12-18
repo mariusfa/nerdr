@@ -1,7 +1,7 @@
 //! The terminal view, and the screen without a terminal.
 
 use gpui::{
-    Context, Focusable, Hsla, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Render, ScrollWheelEvent, Window, div,
+    Context, Focusable, Hsla, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Render, ScrollEvent, Window, div,
     prelude::*, relative,
 };
 use nerdr_core_protocol::input::MouseAction;
@@ -79,7 +79,7 @@ impl Render for TerminalView {
                         .w(px(self.list_width))
                         .child(topbar::render(self, true, window, cx))
                         .child(div().flex().flex_1().min_h_0().child(agents::render(self, window, cx)))
-                        .children(topbar::build_tag(self).map(|tag| div().flex().px(px(12.0)).py(px(8.0)).child(tag.flex_shrink()))),
+                        .children(topbar::build_tag(self).map(|tag| div().flex().px(px(12.0)).py(px(8.0)).child(tag.flex_shrink(1.0)))),
                 )
                 .child(cards)
         } else {
@@ -237,9 +237,9 @@ impl TerminalView {
         if i == self.focused {
             // The popups read their keys in `key_down`, which the diff would take first.
             if self.popup_open() {
-                self.focus.focus(window);
+                self.focus.focus(window, cx);
             } else if self.focus.is_focused(window) {
-                window.focus(&view.focus_handle(cx));
+                window.focus(&view.focus_handle(cx), cx);
             }
         }
         div()
@@ -250,7 +250,7 @@ impl TerminalView {
                 v.focus_pane(i, w);
                 cx.notify();
             }))
-            .on_action(cx.listener(|v, _: &jetdiff_ui::Quit, w, cx| {
+            .on_action(cx.listener(|v, _: &crate::diff::Quit, w, cx| {
                 v.toggle_diff(w, cx);
                 cx.notify();
             }))
@@ -261,7 +261,7 @@ impl TerminalView {
         Self::padded(div())
             .when(self.link.as_ref().is_some_and(|(at, _)| *at == i), |d| d.cursor_pointer())
             .on_mouse_down(MouseButton::Left, cx.listener(move |v, e: &MouseDownEvent, w, cx| {
-                v.focus.focus(w);
+                v.focus.focus(w, cx);
                 v.leave_list();
                 v.focus_pane(i, w);
                 if shortcuts::opens_links(&e.modifiers) && let Some((_, link)) = v.link_at(e.position) {
@@ -295,7 +295,7 @@ impl TerminalView {
                     v.mouse(i, MouseAction::Motion, e.pressed_button, e.position, &e.modifiers);
                 }
             }))
-            .on_scroll_wheel(cx.listener(move |v, e: &ScrollWheelEvent, _, cx| {
+            .on_scroll(cx.listener(move |v, e: &ScrollEvent, _, cx| {
                 v.scroll(i, e);
                 cx.notify();
             }))
@@ -327,7 +327,7 @@ impl TerminalView {
             .child(topbar::title(self, &title))
             .child(self.title_buttons(i, cx))
             .on_mouse_down(MouseButton::Left, cx.listener(move |v, _: &MouseDownEvent, w, cx| {
-                v.focus.focus(w);
+                v.focus.focus(w, cx);
                 v.leave_list();
                 v.focus_pane(i, w);
                 cx.notify();
@@ -544,6 +544,7 @@ impl Render for Ghost {
                 offset: gpui::point(gpui::px(0.0), gpui::px(10.0)),
                 blur_radius: gpui::px(30.0),
                 spread_radius: gpui::px(0.0),
+                inset: false,
             }])
             .overflow_hidden()
             .child(

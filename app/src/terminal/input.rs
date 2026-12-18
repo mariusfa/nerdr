@@ -1,6 +1,6 @@
 //! Keys, clipboard and mouse on their way to the core.
 
-use gpui::{ClipboardItem, Context, KeyDownEvent, MouseButton, Pixels, Point, ScrollDelta, ScrollWheelEvent, Window};
+use gpui::{ClipboardItem, Context, KeyDownEvent, MouseButton, Pixels, Point, ScrollDelta, ScrollEvent, Window};
 use nerdr_core_protocol::input::{InputEvent, Key, KeyAction, KeyEvent, MouseAction, MouseEvent};
 use nerdr_core_protocol::methods::TerminalScrollback;
 use nerdr_core_protocol::screen::ScrollbackParams;
@@ -20,7 +20,7 @@ const WHEEL_ROWS: f32 = 3.0;
 impl TerminalView {
     pub(super) fn key_down(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
-        if self.in_list && !self.popup_open() && self.list_key(k, window) {
+        if self.in_list && !self.popup_open() && self.list_key(k, window, cx) {
             cx.stop_propagation();
             cx.notify();
             return;
@@ -61,7 +61,7 @@ impl TerminalView {
             return;
         }
         if self.search.is_some() {
-            self.search_key(k, window);
+            self.search_key(k, window, cx);
             cx.stop_propagation();
             cx.notify();
             return;
@@ -82,15 +82,15 @@ impl TerminalView {
     }
 
     /// Any other key leaves the list and goes where it would have gone.
-    fn list_key(&mut self, k: &gpui::Keystroke, window: &mut Window) -> bool {
+    fn list_key(&mut self, k: &gpui::Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let m = &k.modifiers;
         match k.key.as_str() {
             _ if !shortcuts::only_list(m) => {
                 self.leave_list();
                 return false;
             }
-            "up" | "k" => self.step_list(true, window),
-            "down" | "j" => self.step_list(false, window),
+            "up" | "k" => self.step_list(true, window, cx),
+            "down" | "j" => self.step_list(false, window, cx),
             "right" | "l" => self.leave_list(),
             "left" | "h" => {}
             _ => {
@@ -178,7 +178,7 @@ impl TerminalView {
 
     /// The program gets the wheel when it tracks the mouse. Without, the wheel is arrow keys
     /// on the alternate screen, which has no history, and scrolls the history otherwise.
-    pub(super) fn scroll(&mut self, i: usize, e: &ScrollWheelEvent) {
+    pub(super) fn scroll(&mut self, i: usize, e: &ScrollEvent) {
         let Some(pane) = self.panes.get_mut(i) else { return };
         pane.wheel += match e.delta {
             ScrollDelta::Lines(p) => p.y * WHEEL_ROWS,
@@ -269,7 +269,7 @@ impl TerminalView {
                     Command::Shell => self.new_shell(window, cx),
                     Command::Close => self.close_focused(),
                     Command::Diff => self.toggle_diff(window, cx),
-                    Command::ToggleList => self.toggle_list(window),
+                    Command::ToggleList => self.toggle_list(window, cx),
                     Command::Zoom => self.toggle_zoom(),
                     Command::Bigger => self.set_zoom(Some(1.0), window),
                     Command::Smaller => self.set_zoom(Some(-1.0), window),
@@ -285,7 +285,7 @@ impl TerminalView {
             }
         };
         if let Some(id) = card.and_then(|i| crate::agents::listed(self).get(i).map(|c| c.id.clone())) {
-            self.switch_to(id, window);
+            self.switch_to(id, window, cx);
         }
     }
 

@@ -138,7 +138,7 @@ pub fn render_popup(view: &TerminalView, task: &Task, cx: &mut Context<TerminalV
 mod tests {
     use super::*;
 
-    fn key(s: &str) -> Keystroke {
+    fn key(s: &'static str) -> Keystroke {
         Keystroke::parse(s).unwrap()
     }
 

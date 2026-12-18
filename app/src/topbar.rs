@@ -80,7 +80,7 @@ pub fn render(view: &TerminalView, over_list: bool, window: &Window, cx: &mut Co
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|view, _: &MouseDownEvent, window, cx| {
-                view.toggle_list(window);
+                view.toggle_list(window, cx);
                 cx.stop_propagation();
                 cx.notify();
             }),

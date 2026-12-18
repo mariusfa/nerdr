@@ -100,7 +100,7 @@ impl TerminalView {
                 self.search = Some(Search { text: typed, chosen: 0 });
                 self.leave_list();
                 // The keys come here, also from the diff.
-                self.focus.focus(window);
+                self.focus.focus(window, cx);
             }
             Tab::Resume | Tab::New => {
                 let resume = tab == Tab::Resume;
@@ -121,7 +121,7 @@ impl TerminalView {
         }
     }
 
-    pub fn search_key(&mut self, k: &Keystroke, window: &mut Window) {
+    pub fn search_key(&mut self, k: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
         let Some(s) = &mut self.search else { return };
         let hits = agents::hits(&self.terminals, s.query().unwrap_or_default()).len();
         match s.key(k, hits) {
@@ -129,17 +129,17 @@ impl TerminalView {
             Step::Choose => {
                 // As `render` shows it, also when agents have gone while the popup was open.
                 let i = s.chosen.min(hits.saturating_sub(1));
-                self.choose(i, window);
+                self.choose(i, window, cx);
             }
             Step::Typed | Step::Unused => {}
         }
     }
 
-    fn choose(&mut self, i: usize, window: &mut Window) {
+    fn choose(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(s) = self.search.take() else { return };
         let hit = agents::hits(&self.terminals, s.query().unwrap_or_default()).get(i).map(|h| h.card.id.clone());
         if let Some(id) = hit {
-            self.switch_to(id, window);
+            self.switch_to(id, window, cx);
         }
     }
 }
@@ -180,7 +180,7 @@ pub fn render(view: &TerminalView, s: &Search, window: &Window, cx: &mut Context
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |view, _: &MouseDownEvent, window, cx| {
-                    view.choose(i, window);
+                    view.choose(i, window, cx);
                     cx.stop_propagation();
                     cx.notify();
                 }),
@@ -223,7 +223,7 @@ pub fn render(view: &TerminalView, s: &Search, window: &Window, cx: &mut Context
 mod tests {
     use super::*;
 
-    fn key(s: &str) -> Keystroke {
+    fn key(s: &'static str) -> Keystroke {
         Keystroke::parse(s).unwrap()
     }
 

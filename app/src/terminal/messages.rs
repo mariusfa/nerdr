@@ -26,9 +26,9 @@ impl TerminalView {
                                 self.editor = Some((t.id.clone(), from));
                             }
                             if std::mem::take(&mut self.start_beside) {
-                                self.add_beside(t.id, window);
+                                self.add_beside(t.id, window, cx);
                             } else {
-                                self.switch_to(t.id, window);
+                                self.switch_to(t.id, window, cx);
                             }
                         }
                         Err(e) => self.error = Some(format!("Uventet svar på terminal.start: {e}")),
@@ -57,7 +57,7 @@ impl TerminalView {
                             self.send_queued_comments();
                             self.show_asked_diffs(window, cx);
                             self.read_replies();
-                            self.fit_space(window);
+                            self.fit_space(window, cx);
                         }
                         if std::mem::take(&mut self.list_stale) {
                             self.refresh_list();
@@ -65,7 +65,7 @@ impl TerminalView {
                             let new = std::mem::take(&mut self.choosing);
                             self.replace_on_next_list = false;
                             match self.terminals.first() {
-                                Some(t) => self.switch_to(t.id.clone(), window),
+                                Some(t) => self.switch_to(t.id.clone(), window, cx),
                                 None if new => {
                                     let cwd = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_else(|_| "/".into());
                                     self.start_shell(cwd, None, window, cx);
@@ -143,7 +143,7 @@ impl TerminalView {
                 }
                 if self.panes.is_empty() {
                     match self.next_in_session(&gone.id) {
-                        Some(id) => self.switch_to(id, window),
+                        Some(id) => self.switch_to(id, window, cx),
                         None => self.replace_on_next_list = true,
                     }
                 } else {
@@ -168,20 +168,20 @@ impl TerminalView {
 
     /// To `id`, as a click on its row does: only the focus moves when it is shown already,
     /// and otherwise it takes the place of the one with the focus.
-    pub fn switch_to(&mut self, id: String, window: &mut Window) {
+    pub fn switch_to(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(c) = self.terminals.iter().find(|c| c.has(&id)) {
             self.pins.enter(&self.terminals, c);
         }
         let space = self.card_of(&id).map_or_else(|| id.clone(), |c| c.session.clone());
         if self.space.as_deref() != Some(space.as_str()) {
-            self.enter_space(space, window);
+            self.enter_space(space, window, cx);
         }
         match self.pane_of(&id) {
             Some(i) => {
-                self.focus.focus(window);
+                self.focus.focus(window, cx);
                 self.focus_pane(i, window);
             }
-            None => self.add_beside(id, window),
+            None => self.add_beside(id, window, cx),
         }
     }
 
@@ -194,7 +194,7 @@ impl TerminalView {
 
     /// Leaves what is on the screen with the session it belongs to, and brings back the places
     /// `space` had its terminals in. One it did not have goes to the right.
-    fn enter_space(&mut self, space: String, window: &mut Window) {
+    fn enter_space(&mut self, space: String, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(old) = self.space.take()
             && let Some(focused) = self.current().map(str::to_string)
         {
@@ -216,7 +216,7 @@ impl TerminalView {
         }
         let ids: Vec<String> = panes.iter().map(|(p, _)| p.clone()).collect();
         let focus = if ids.contains(&focus) { focus } else { ids[0].clone() };
-        self.show(ids, &focus, window);
+        self.show(ids, &focus, window, cx);
         for pane in &mut self.panes {
             pane.stacked = panes.iter().any(|(p, stacked)| *p == pane.id && *stacked);
         }
@@ -228,7 +228,7 @@ impl TerminalView {
     }
 
     /// A terminal that has come in the session since goes on the screen to the right.
-    pub(super) fn fit_space(&mut self, window: &mut Window) {
+    pub(super) fn fit_space(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(mut space) = self.space.clone() else { return };
         if !self.terminals.iter().any(|c| c.session == space) {
             let Some(session) = self.card_of(&space).map(|c| c.session.clone()) else { return };
@@ -242,14 +242,14 @@ impl TerminalView {
         let Some(focus) = self.current().map(str::to_string) else { return };
         let mut ids: Vec<String> = self.panes.iter().map(|p| p.id.clone()).collect();
         ids.extend(new);
-        self.show(ids, &focus, window);
+        self.show(ids, &focus, window, cx);
     }
 
-    pub(super) fn add_beside(&mut self, id: String, window: &mut Window) {
+    pub(super) fn add_beside(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         let mut ids: Vec<String> = self.panes.iter().map(|p| p.id.clone()).collect();
         ids.push(id.clone());
         self.zoomed = false;
-        self.show(ids, &id, window);
+        self.show(ids, &id, window, cx);
     }
 
     /// Takes pane `i` out, and the first under it in its column takes its place at the top.
@@ -302,8 +302,8 @@ impl TerminalView {
     }
 
     /// Keeps the panes that are in `ids` as they are, and attaches the rest.
-    pub(super) fn show(&mut self, ids: Vec<String>, focus: &str, window: &mut Window) {
-        self.focus.focus(window);
+    pub(super) fn show(&mut self, ids: Vec<String>, focus: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus.focus(window, cx);
         let before = self.current().map(str::to_string);
         let mut old = std::mem::take(&mut self.panes);
         let places: Vec<(String, bool)> = old.iter().map(|p| (p.id.clone(), p.stacked)).collect();

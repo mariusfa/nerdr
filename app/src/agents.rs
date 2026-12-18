@@ -937,7 +937,7 @@ fn on_click(row: Stateful<Div>, id: &str, cx: &mut Context<TerminalView>) -> Sta
         MouseButton::Left,
         cx.listener(move |view, _: &MouseDownEvent, window, cx| {
             view.leave_list();
-            view.switch_to(id.clone(), window);
+            view.switch_to(id.clone(), window, cx);
             cx.stop_propagation();
             cx.notify();
         }),
@@ -1055,6 +1055,7 @@ fn shadow(color: Hsla, y: f32, blur: f32, spread: f32, zoom: f32) -> BoxShadow {
         offset: point(gpui::px(0.0), gpui::px(y * zoom)),
         blur_radius: gpui::px(blur * zoom),
         spread_radius: gpui::px(spread * zoom),
+        inset: false,
     }
 }
 

@@ -25,7 +25,7 @@ use std::borrow::Cow;
 
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
-    App, AppContext, Application, Bounds, Focusable, KeyBinding, Menu, MenuItem, SharedString, TitlebarOptions,
+    App, AppContext, Bounds, Focusable, KeyBinding, Menu, MenuItem, SharedString, TitlebarOptions,
     WindowBounds, WindowDecorations, WindowOptions, actions, point, px, size,
 };
 use nerdr_kjerne::kobling::Melding;
@@ -65,7 +65,7 @@ fn main() {
         }
     };
 
-    let app = Application::new();
+    let app = gpui_platform::application();
     // The app stays when the window closes, so the Dock opens the next one at once.
     app.on_reopen(|cx| {
         if cx.windows().is_empty() {
@@ -88,7 +88,7 @@ fn main() {
         })
         .detach();
         cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
-        cx.set_menus(vec![Menu { name: "nerdr".into(), items: vec![MenuItem::action("Avslutt nerdr", Quit)] }]);
+        cx.set_menus(vec![Menu { name: "nerdr".into(), disabled: false, items: vec![MenuItem::action("Avslutt nerdr", Quit)] }]);
         if !open_window(cx, target, Some(link)) {
             cx.quit();
             return;
@@ -127,16 +127,20 @@ fn open_window(cx: &mut App, target: Target, link: Option<Link>) -> bool {
         let metrics = Metrics::new(family, saved.font_size(), window);
         cx.new(|cx| TerminalView::new(core, messages, target, metrics, &saved, window, cx))
     });
-    let window = match window {
-        Ok(w) => w,
+    cx.spawn(async move |cx| match window.await {
+        Ok(window) => {
+            let _ = window.update(cx, |view, window, cx| window.focus(&view.focus_handle(cx), cx));
+        }
         Err(e) => {
             eprintln!("nerdr-app: could not open a window: {e}");
-            return false;
+            cx.update(|cx| {
+                if cx.windows().is_empty() {
+                    cx.quit();
+                }
+            });
         }
-    };
-    let _ = window.update(cx, |view, window, cx| {
-        window.focus(&view.focus_handle(cx));
-    });
+    })
+    .detach();
     true
 }
 

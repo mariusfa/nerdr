@@ -261,7 +261,7 @@ impl TerminalView {
         crate::update::start(&mut view, cx);
         view.refresh_list();
         match target {
-            Target::Existing(id) => view.show(vec![id.clone()], &id, window),
+            Target::Existing(id) => view.show(vec![id.clone()], &id, window, cx),
             Target::New => view.choosing = true,
         }
         cx.observe_window_activation(window, |view, window, cx| {
@@ -522,12 +522,12 @@ impl TerminalView {
     }
 
     /// The row above or under, which the window shows at once.
-    pub(crate) fn step_list(&mut self, up: bool, window: &mut Window) {
+    pub(crate) fn step_list(&mut self, up: bool, window: &mut Window, cx: &mut Context<Self>) {
         let rows = agents::rows(self);
         let at = self.current().and_then(|here| rows.iter().position(|id| id == here));
         let next = if up { at.map_or(Some(0), |i| i.checked_sub(1)) } else { Some(at.map_or(0, |i| i + 1)) };
         if let Some(id) = next.and_then(|i| rows.get(i)).cloned() {
-            self.switch_to(id, window);
+            self.switch_to(id, window, cx);
         }
     }
 
@@ -551,9 +551,9 @@ impl TerminalView {
         if self.list_hidden { 0.0 } else { self.list_width }
     }
 
-    pub fn toggle_list(&mut self, window: &mut Window) {
+    pub fn toggle_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.list_hidden = !self.list_hidden;
-        self.focus.focus(window);
+        self.focus.focus(window, cx);
     }
 
     pub fn toggle_groups(&mut self) {
@@ -634,7 +634,7 @@ impl TerminalView {
             if matches!(self.diffs.get(&id), Some((_, Err(_)))) {
                 self.diffs.remove(&id);
             }
-            self.focus.focus(window);
+            self.focus.focus(window, cx);
             return;
         }
         let Some(source) = self.card_of(&id).map(agents::Card::diff_source) else { return };
@@ -685,22 +685,22 @@ impl TerminalView {
 
     fn set_diff(&mut self, id: String, source: crate::diff::Source, diff: crate::diff::Diff, window: &mut Window, cx: &mut Context<Self>) {
         if let Ok(view) = &diff {
-            cx.subscribe_in(view, window, |v, _, e: &jetdiff_ui::OpenSource, window, cx| v.open_editor(e, window, cx)).detach();
+            cx.subscribe_in(view, window, |v, _, e: &crate::diff::OpenSource, window, cx| v.open_editor(e, window, cx)).detach();
             let terminal = id.clone();
-            cx.subscribe(view, move |v, _, e: &jetdiff_ui::CommentWritten, _| v.send_comment(&terminal, e)).detach();
+            cx.subscribe(view, move |v, _, e: &crate::diff::CommentWritten, _| v.send_comment(&terminal, e)).detach();
         }
         self.diffs.insert(id, (source, diff));
     }
 
-    fn send_comment(&mut self, terminal: &str, e: &jetdiff_ui::CommentWritten) {
+    fn send_comment(&mut self, terminal: &str, e: &crate::diff::CommentWritten) {
         // Enter in a shell would run the comment.
         let Some(card) = self.terminals.iter().find(|c| c.id == terminal && c.claude_pid.is_some()) else { return };
         let Some((source, _)) = self.diffs.get(terminal) else { return };
         let path = std::path::Path::new(&e.path);
         let path = path.strip_prefix(&source.folder).unwrap_or(path);
         let version = match e.side {
-            jetdiff_viewmodel::Side::Left => "gammel kode",
-            jetdiff_viewmodel::Side::Right => "ny kode",
+            crate::diff::Side::Left => "gammel kode",
+            crate::diff::Side::Right => "ny kode",
         };
         let pr = source.pr.as_deref().and_then(crate::diff::pr_number);
         let pr = pr.map(|n| format!("PR #{n}, ")).unwrap_or_default();
@@ -735,7 +735,7 @@ impl TerminalView {
     }
 
     /// Neovim beside the diff, in the agent's session, and back to the diff when it exits.
-    fn open_editor(&mut self, e: &jetdiff_ui::OpenSource, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_editor(&mut self, e: &crate::diff::OpenSource, window: &mut Window, cx: &mut Context<Self>) {
         let Some(from) = self.current().map(str::to_string) else { return };
         let Some(card) = self.card_of(&from) else { return };
         let params = StartParams {
