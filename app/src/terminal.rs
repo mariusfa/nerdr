@@ -358,7 +358,7 @@ impl TerminalView {
             Some(value) => Roots::parse(&value, &std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default())),
             None => Roots::from_env(),
         };
-        let picker = Picker::new(Search::new(resume, self.claude_code.clone(), running, roots));
+        let picker = Picker::new(Search::new(resume, self.claude_code.clone(), running, roots), self.agent);
         let (tx, mut rx) = futures::channel::mpsc::unbounded();
         picker.search.read_in_background(move |found| {
             let _ = tx.unbounded_send(found);
@@ -386,9 +386,10 @@ impl TerminalView {
     pub fn pick(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(p) = &mut self.picker else { return };
         p.field.selected = i;
+        let chosen_agent = p.agent;
         let Some((folder, conversation)) = p.search.hit(i).map(|k| (k.folder.clone(), k.conversation.clone())) else { return };
         self.picker = None;
-        let agent = if conversation.is_some() { AgentKind::Claude } else { self.agent };
+        let agent = if conversation.is_some() { AgentKind::Claude } else { chosen_agent };
         self.start(launch::claude(&folder, Launch { agent, conversation: conversation.as_ref(), ..Launch::default() }), window, cx);
     }
 

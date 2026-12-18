@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use crate::agent::{Activity, Agent, Badge, Claude, Unseen};
 use crate::id::{SessionId, TerminalId};
 use crate::repo::Repo;
-use crate::terminal::{DiffRequest, Terminal};
+use crate::terminal::{AgentKind, DiffRequest, Terminal};
 use crate::text;
 use crate::time::Timestamp;
 
@@ -40,6 +40,8 @@ pub struct Card {
     pub title: String,
     /// `None` for a terminal that is not a Claude.
     pub badge: Option<Badge>,
+    /// Which coding agent runs in this terminal, if any.
+    pub agent: Option<AgentKind>,
     /// When it last changed, or when it started while it has not reported anything.
     pub since: Timestamp,
     pub project: String,
@@ -228,6 +230,7 @@ fn card(t: &Terminal, repo: Option<&Repo>, current: bool, unseen: Unseen, now: T
             .or(status_title)
             .unwrap_or_else(|| t.tab_name().to_string()),
         badge,
+        agent: t.agent_kind(),
         since: if changed > Timestamp::default() { changed } else { t.started },
         project,
         branch: repo.and_then(|r| r.branch.clone()),

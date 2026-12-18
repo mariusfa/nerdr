@@ -215,10 +215,7 @@ impl TerminalView {
             Row::Batches => self.toggle_batches(window, cx),
             Row::Updates => crate::update::set_updates(self, self.updates != Some(true), cx),
             Row::Agent => {
-                self.agent = match self.agent {
-                    AgentKind::Claude => AgentKind::Antigravity,
-                    AgentKind::Antigravity => AgentKind::Claude,
-                };
+                self.agent = self.agent.toggle();
                 self.save_settings();
             }
             Row::Restore => {

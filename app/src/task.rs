@@ -1,10 +1,11 @@
 //! A task written before the Claude starts (Cmd+Shift+N): it starts in the chat folder with the
 //! task as its first message, and finds the folders itself.
 
-use gpui::{Context, Div, HighlightStyle, Keystroke, SharedString, StyledText, Window, div, prelude::*};
+use gpui::{Context, Div, HighlightStyle, Keystroke, MouseButton, MouseDownEvent, SharedString, StyledText, Window, div, prelude::*};
 
 use crate::scale::px;
 use nerdr_client::launch::{self, ChatFolderError, Launch};
+use nerdr_client::terminal::AgentKind;
 
 use crate::popup::{self, FIELD_SIZE, Look};
 use crate::terminal::TerminalView;
@@ -17,6 +18,7 @@ const CURSOR: &str = "▏";
 #[derive(Default)]
 pub struct Task {
     pub text: String,
+    pub agent: AgentKind,
 }
 
 pub enum Step {
@@ -31,6 +33,10 @@ impl Task {
         let ctrl = k.modifiers.control;
         match (k.key.as_str(), ctrl) {
             ("escape", _) | ("c", true) => Step::Close,
+            ("tab", false) => {
+                self.agent = self.agent.toggle();
+                Step::Typed
+            }
             ("enter", _) if k.modifiers.shift => {
                 self.text.push('\n');
                 Step::Typed
@@ -71,26 +77,28 @@ impl TerminalView {
         self.search = None;
         self.settings = None;
         self.help = None;
-        self.task.get_or_insert_default();
+        let agent = self.agent;
+        self.task.get_or_insert_with(|| Task { text: String::new(), agent });
     }
 
     pub fn task_key(&mut self, k: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
         let Some(t) = &mut self.task else { return };
+        let agent = t.agent;
         match t.key(k) {
             Step::Close => self.task = None,
             Step::Start(text) => {
                 self.task = None;
-                self.start_chat(&text, window, cx);
+                self.start_chat(&text, agent, window, cx);
             }
             Step::Typed | Step::Unused => {}
         }
     }
 
-    fn start_chat(&mut self, task: &str, window: &Window, cx: &mut Context<Self>) {
+    fn start_chat(&mut self, task: &str, agent: AgentKind, window: &Window, cx: &mut Context<Self>) {
         match launch::chat_folder() {
             Ok(folder) => {
                 let prompt = (!task.is_empty()).then_some(task);
-                self.start(launch::claude(&folder, Launch { agent: self.agent, prompt, ..Launch::default() }), window, cx);
+                self.start(launch::claude(&folder, Launch { agent, prompt, ..Launch::default() }), window, cx);
             }
             Err(e) => {
                 let why = match e {
@@ -128,15 +136,33 @@ fn text(task: &Task, l: &Look) -> Div {
 pub fn render_popup(view: &TerminalView, task: &Task, cx: &mut Context<TerminalView>) -> Div {
     let theme = view.theme;
     let l = Look::new(theme);
-    let mut hints = Vec::new();
+    let mut hints = vec![l.hint(&["⇥"], "Bytt agent", false)];
     if !task.text.is_empty() {
         hints.push(l.hint(&["⇧", "⏎"], "Ny linje", false));
     }
     hints.push(l.hint(&["⏎"], "Start", true));
+    let agent_pill = div()
+        .px(px(6.0))
+        .py(px(1.0))
+        .rounded(px(5.0))
+        .bg(l.selected)
+        .text_size(px(11.5))
+        .cursor_pointer()
+        .child(task.agent.display_name())
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|view, _: &MouseDownEvent, _, cx| {
+                if let Some(t) = &mut view.task {
+                    t.agent = t.agent.toggle();
+                }
+                cx.stop_propagation();
+                cx.notify();
+            }),
+        );
     let panel = l
         .panel(theme)
         .child(l.field().child(l.field_text().flex_1().min_w_0().child(text(task, &l))))
-        .child(l.meta(div(), hints));
+        .child(l.meta(agent_pill, hints));
     popup::overlay(theme, panel, |view| view.task = None, cx)
 }
 

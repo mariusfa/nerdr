@@ -9,6 +9,7 @@ use crate::scale::px;
 use crate::shortcuts::{self, Command};
 use nerdr_client::agent::{Activity, Badge};
 use nerdr_client::id::TerminalId;
+use nerdr_client::terminal::AgentKind;
 use nerdr_client::time::Timestamp;
 use nerdr_client::list::{Batch, Card, Entry, Layout, Section, Tab, arrange};
 
@@ -684,6 +685,17 @@ fn row_view(
     let said = |indent: f32| {
         c.said.as_ref().map(|s| own_row(line(s.clone()).text_size(px(12.0)).line_height(px(17.0)).text_color(l.quiet)).pl(px(indent)))
     };
+    let agent_tag = (c.agent == Some(AgentKind::Antigravity)).then(|| {
+        div()
+            .flex_none()
+            .px(px(4.0))
+            .rounded(px(4.0))
+            .bg(l.glass(0.08))
+            .font_family(l.mono.clone())
+            .text_size(px(10.0))
+            .text_color(l.dim)
+            .child("agy")
+    });
     if is_idle(c) || one_line {
         let (row, title) = if one_line { (row.py(px(5.0)), title.text_size(px(12.5))) } else { (row, title) };
         let top = div()
@@ -692,6 +704,7 @@ fn row_view(
             .gap(px(9.0))
             .child(status_dot(c, l))
             .child(title)
+            .children(agent_tag)
             .children(fold)
             .child(time(c, folded, l, now));
         return row.flex_col().child(top).children(said(DOT + 9.0)).child(close_button(&c.id, 8.5, l, cx));
@@ -712,6 +725,7 @@ fn row_view(
                 .line_height(px(17.0))
                 .child(status_dot(c, l))
                 .child(line(c.project.clone()).flex_none().max_w(px(150.0)).font_weight(FontWeight::MEDIUM).text_color(project.unwrap_or(l.dim)))
+                .children(agent_tag)
                 .child(line(branch.cloned().unwrap_or_default()).flex_1().text_size(px(11.0)).text_color(l.quiet))
                 .children(fold)
                 .child(time(c, folded, l, now)),

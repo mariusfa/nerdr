@@ -64,6 +64,13 @@ impl AgentKind {
             AgentKind::Antigravity => "Antigravity CLI",
         }
     }
+
+    pub fn toggle(self) -> AgentKind {
+        match self {
+            AgentKind::Claude => AgentKind::Antigravity,
+            AgentKind::Antigravity => AgentKind::Claude,
+        }
+    }
 }
 
 /// A Claude that has not reported a status by then, likely never will, like an

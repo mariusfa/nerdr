@@ -322,6 +322,10 @@ impl TerminalView {
         let tast = match (k.key.as_str(), ctrl) {
             ("escape", _) | ("c", true) => FieldKey::Close,
             ("enter", _) => FieldKey::Choose,
+            ("tab", false) if !p.search.conversations_mode => {
+                p.toggle_agent();
+                return;
+            }
             ("r", true) => FieldKey::Toggle,
             ("pageup", _) => FieldKey::Page(-side),
             ("pagedown", _) => FieldKey::Page(side),
