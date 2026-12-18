@@ -18,7 +18,7 @@ use nerdr_client::list::{self, Card, Entry, Layout, Pins, Section};
 use nerdr_client::repo::Repo;
 use nerdr_client::roster::Roster;
 use nerdr_client::search::CONVERSATIONS;
-use nerdr_client::terminal::Terminal;
+use nerdr_client::terminal::{AgentKind, Terminal};
 use nerdr_client::text::folder_name;
 use nerdr_client::time::{Timestamp, short_age};
 use nerdr_core_protocol::Connection;
@@ -28,9 +28,10 @@ use serde_json::{Value, json};
 
 const VERSJON: u32 = 1;
 
-/// Hva `ny` starter: samtalen som fortsettes, navnet og den første meldingen.
+/// Hva `ny` starter: agent, samtalen som fortsettes, navnet og den første meldingen.
 #[derive(Clone, Copy, Default)]
 pub struct Valg<'a> {
+    pub agent: Option<&'a str>,
     pub samtale: Option<&'a str>,
     pub navn: Option<&'a str>,
     pub prompt: Option<&'a str>,
@@ -166,6 +167,11 @@ pub(crate) fn samtaler_ut(roster: &Roster, claude_code: &ClaudeCode, som_json: b
 
 /// Uten `mappe` fortsettes samtalen i mappa den hørte til.
 pub fn ny(mappe: Option<&str>, valg: Valg, som_json: bool) -> io::Result<()> {
+    let agent = match valg.agent {
+        Some(a) => AgentKind::parse(a)
+            .ok_or_else(|| io::Error::other(format!("{a} er ikke en kjent agent (bruk claude eller agy)")))?,
+        None => AgentKind::from_env(),
+    };
     let samtale = valg
         .samtale
         .map(|id| ConversationId::parse(id).ok_or_else(|| io::Error::other(format!("{id} er ikke en id for en samtale"))))
@@ -202,7 +208,7 @@ pub fn ny(mappe: Option<&str>, valg: Valg, som_json: bool) -> io::Result<()> {
     let forelder = env::var("NERDR_CORE_TERMINAL").ok().filter(|t| !t.is_empty()).map(TerminalId::from);
     let params = launch::claude(
         &mappe,
-        Launch { conversation: samtale.as_ref(), name: valg.navn, prompt: valg.prompt, parent: forelder.as_ref() },
+        Launch { agent, conversation: samtale.as_ref(), name: valg.navn, prompt: valg.prompt, parent: forelder.as_ref() },
     );
     let svar = c.request("terminal.start", json!(params)).map_err(kjernefeil)?;
     let startet: CoreTerminal = serde_json::from_value(svar).map_err(io::Error::other)?;
@@ -214,7 +220,11 @@ pub fn ny(mappe: Option<&str>, valg: Valg, som_json: bool) -> io::Result<()> {
     skriv(&if som_json {
         format!("{}\n", ny_json(&t, &mappe, valg.navn))
     } else {
-        format!("Startet Claude i {} ({}, sesjonen {}).\n", mappe.display(), t.id, t.session_name)
+        let hvem = match agent {
+            AgentKind::Claude => "Claude",
+            AgentKind::Antigravity => "Antigravity CLI",
+        };
+        format!("Startet {hvem} i {} ({}, sesjonen {}).\n", mappe.display(), t.id, t.session_name)
     })
 }
 

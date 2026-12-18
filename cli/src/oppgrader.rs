@@ -20,7 +20,7 @@ use nerdr_client::id::ConversationId;
 use nerdr_client::launch::{self, Launch};
 use nerdr_client::link::{IfDown, bundled_binary, connect_blocking, connect_blocking_with};
 use nerdr_core_protocol::CORE_VERSION;
-use nerdr_client::terminal::Terminal;
+use nerdr_client::terminal::{AgentKind, Terminal};
 use nerdr_client::text::with_tilde;
 use serde_json::json;
 
@@ -30,6 +30,7 @@ use crate::kommandoer::{kjernefeil, norsk_tilkoblingsfeil, roster_fra, skriv};
 const VENT_PÅ_STOPP: Duration = Duration::from_secs(15);
 
 struct Flytt {
+    agent: AgentKind,
     samtale: ConversationId,
     mappe: PathBuf,
     navn: String,
@@ -68,7 +69,13 @@ pub fn oppgrader(ja: bool, fra: Option<&str>) -> io::Result<()> {
         let uten_navn = [String::new(), t.session.to_string(), t.id.to_string()].contains(&t.session_name);
         let navn = if uten_navn { launch::claude(&mappe, Launch::default()).session_name.unwrap_or_default() } else { t.session_name.clone() };
         let tilstand = Claude::of(t, registrert).state;
-        flytt.push(Flytt { samtale, mappe, navn, opptatt: matches!(tilstand, Some(ClaudeState::Working | ClaudeState::Asking)) });
+        flytt.push(Flytt {
+            agent: t.agent_kind().unwrap_or_default(),
+            samtale,
+            mappe,
+            navn,
+            opptatt: matches!(tilstand, Some(ClaudeState::Working | ClaudeState::Asking)),
+        });
     }
     let stoppes: Vec<String> = levende
         .iter()
@@ -188,7 +195,7 @@ fn bytt(binær: &Path, flytt: &[Flytt]) -> io::Result<()> {
     let mut feil = 0;
     for f in flytt {
         // Uten `-n`, som ville gitt samtalen sesjonsnavnet som tittel.
-        let valg = Launch { conversation: Some(&f.samtale), ..Launch::default() };
+        let valg = Launch { agent: f.agent, conversation: Some(&f.samtale), ..Launch::default() };
         let params = StartParams { session_name: Some(f.navn.clone()), ..launch::claude(&f.mappe, valg) };
         match c.request("terminal.start", json!(params)) {
             Ok(_) => skriv(&format!("Startet {} på nytt.\n", f.navn))?,

@@ -14,6 +14,7 @@ use crate::time::Timestamp;
 const STARTED_BY_NERDR: &str = "nerdr.startet";
 const SEEN: &str = "nerdr.sett";
 const FOR_CLAUDE: &str = "nerdr.claude";
+const AGENT: &str = "nerdr.agent";
 const DIFF: &str = "nerdr.diff";
 const DIFF_PR: &str = "nerdr.diff.pr";
 const DIFF_ASKED: &str = "nerdr.diff.bedt";
@@ -21,7 +22,49 @@ pub(crate) const PARENT: &str = "nerdr.forelder";
 /// The conversation a Claude runs, so it can continue after a restart.
 const CONVERSATION: &str = "nerdr.samtale";
 
+pub const AGENT_ENV: &str = "NERDR_AGENT";
 const CLAUDE_CODE: &str = "claude-code";
+const ANTIGRAVITY_APPS: [&str; 3] = ["agy", "antigravity", "antigravity-cli"];
+
+/// Which coding agent CLI runs in a terminal.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum AgentKind {
+    #[default]
+    Claude,
+    Antigravity,
+}
+
+impl AgentKind {
+    pub fn parse(value: &str) -> Option<AgentKind> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "claude" | "claude-code" => Some(AgentKind::Claude),
+            "agy" | "antigravity" | "antigravity-cli" => Some(AgentKind::Antigravity),
+            _ => None,
+        }
+    }
+
+    pub fn from_env() -> AgentKind {
+        std::env::var(AGENT_ENV).ok().and_then(|v| AgentKind::parse(&v)).unwrap_or_default()
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AgentKind::Claude => "claude",
+            AgentKind::Antigravity => "agy",
+        }
+    }
+
+    pub fn command_name(self) -> &'static str {
+        self.as_str()
+    }
+
+    pub fn display_name(self) -> &'static str {
+        match self {
+            AgentKind::Claude => "Claude Code",
+            AgentKind::Antigravity => "Antigravity CLI",
+        }
+    }
+}
 
 /// A Claude that has not reported a status by then, likely never will, like an
 /// older Claude Code. Then it is a Claude without a state.
@@ -93,6 +136,8 @@ pub struct Labels {
     pub by_nerdr: bool,
     /// Started for a Claude, also before it has reported a status.
     pub for_claude: bool,
+    /// Which agent CLI this terminal was started for.
+    pub agent: Option<AgentKind>,
     /// When you were last inside it.
     pub seen: Option<Timestamp>,
     /// The terminal that ran `nerdr ny`, so the Claudes another Claude starts,
@@ -117,6 +162,7 @@ impl Labels {
         Labels {
             by_nerdr: labels.contains_key(STARTED_BY_NERDR),
             for_claude: labels.contains_key(FOR_CLAUDE),
+            agent: labels.get(AGENT).and_then(|a| AgentKind::parse(a)),
             seen: labels.get(SEEN).and_then(|s| s.parse().ok()).map(Timestamp::from_millis),
             parent: labels.get(PARENT).filter(|p| !p.is_empty()).map(|p| TerminalId::from(p.as_str())),
             diff: labels.get(DIFF).map(|folder| DiffRequest {
@@ -130,8 +176,16 @@ impl Labels {
 
     /// For `terminal.start` with a Claude.
     pub fn for_claude_start(parent: Option<&TerminalId>) -> BTreeMap<String, String> {
+        Labels::for_agent_start(AgentKind::Claude, parent)
+    }
+
+    /// For `terminal.start` with a coding agent.
+    pub fn for_agent_start(agent: AgentKind, parent: Option<&TerminalId>) -> BTreeMap<String, String> {
         let mut labels = Labels::for_shell_start();
         labels.insert(FOR_CLAUDE.into(), "1".into());
+        if agent != AgentKind::Claude {
+            labels.insert(AGENT.into(), agent.as_str().into());
+        }
         if let Some(parent) = parent {
             labels.insert(PARENT.into(), parent.to_string());
         }
@@ -171,8 +225,19 @@ pub fn ask_diff(id: &TerminalId, folder: &Path, pr: Option<&str>, at: Timestamp)
     LabelParams { id: id.to_string(), set, remove }
 }
 
+fn reports_agent(status: Option<&Status>) -> Option<AgentKind> {
+    let app = status.and_then(|s| s.app.as_deref())?;
+    if app == CLAUDE_CODE {
+        Some(AgentKind::Claude)
+    } else if ANTIGRAVITY_APPS.contains(&app) {
+        Some(AgentKind::Antigravity)
+    } else {
+        None
+    }
+}
+
 fn reports_claude_code(status: Option<&Status>) -> bool {
-    status.and_then(|s| s.app.as_deref()) == Some(CLAUDE_CODE)
+    reports_agent(status).is_some()
 }
 
 impl Terminal {
@@ -247,11 +312,19 @@ impl Terminal {
             && now.since(self.started) < STARTING_AT_MOST
     }
 
-    /// A Claude is called «claude» also while the shell it was started from is
-    /// in the foreground.
+    /// Which coding agent runs in this terminal, if any.
+    pub fn agent_kind(&self) -> Option<AgentKind> {
+        self.labels
+            .agent
+            .or_else(|| reports_agent(self.status()))
+            .or_else(|| self.claude.then_some(AgentKind::Claude))
+    }
+
+    /// An agent tab is called after its CLI (`claude` or `agy`) also while the
+    /// shell it was started from is in the foreground.
     pub fn tab_name(&self) -> &str {
         match self.foreground.process() {
-            _ if self.claude => "claude",
+            _ if self.claude => self.agent_kind().unwrap_or_default().command_name(),
             None => "terminal",
             Some(p) => p.name.trim_start_matches('-'),
         }
@@ -463,5 +536,32 @@ mod tests {
     fn the_registry_pid_is_the_foreground_when_the_core_knows_it() {
         assert_eq!(with_foreground("claude", &[]).claude_pid(), 1);
         assert_eq!(with_foreground("", &[]).claude_pid(), 10);
+    }
+
+    #[test]
+    fn antigravity_cli_status_and_label_are_recognized() {
+        for app in ["agy", "antigravity", "antigravity-cli"] {
+            let mut k = core_terminal(&[]);
+            k.status = Some(status(State::Working, Some(app)));
+            let t = without_sessions(&k);
+            assert!(t.claude, "{app}");
+            assert_eq!(t.agent_kind(), Some(AgentKind::Antigravity), "{app}");
+            assert_eq!(t.tab_name(), "agy", "{app}");
+        }
+        let labels = Labels::for_agent_start(AgentKind::Antigravity, None);
+        let parsed = Labels::parse(&labels);
+        assert!(parsed.by_nerdr && parsed.for_claude);
+        assert_eq!(parsed.agent, Some(AgentKind::Antigravity));
+        assert_eq!(with_foreground("zsh", &[(FOR_CLAUDE, "1"), (AGENT, "agy")]).tab_name(), "agy");
+    }
+
+    #[test]
+    fn agent_kind_parses_aliases() {
+        assert_eq!(AgentKind::parse("claude"), Some(AgentKind::Claude));
+        assert_eq!(AgentKind::parse("claude-code"), Some(AgentKind::Claude));
+        assert_eq!(AgentKind::parse("agy"), Some(AgentKind::Antigravity));
+        assert_eq!(AgentKind::parse("Antigravity"), Some(AgentKind::Antigravity));
+        assert_eq!(AgentKind::parse("antigravity-cli"), Some(AgentKind::Antigravity));
+        assert_eq!(AgentKind::parse("other"), None);
     }
 }

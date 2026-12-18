@@ -15,9 +15,12 @@ use kommandoer::Valg;
 fn main() {
     let mut args: Vec<String> = env::args().skip(1).collect();
     let prompt = args.iter().position(|a| a == "--").map(|i| args.split_off(i)[1..].join(" "));
-    let (Some(fortsett), Some(navn), Some(fra)) =
-        (ta_verdi(&mut args, "--fortsett"), ta_verdi(&mut args, "--navn"), ta_verdi(&mut args, "--fra"))
-    else {
+    let (Some(fortsett), Some(navn), Some(fra), Some(agent)) = (
+        ta_verdi(&mut args, "--fortsett"),
+        ta_verdi(&mut args, "--navn"),
+        ta_verdi(&mut args, "--fra"),
+        ta_verdi(&mut args, "--agent"),
+    ) else {
         bruk();
     };
     let json = ta_flagg(&mut args, "--json");
@@ -28,11 +31,12 @@ fn main() {
         bruk();
     }
     let valg = Valg {
+        agent: agent.as_deref().filter(|a| !a.is_empty()),
         samtale: fortsett.as_deref(),
         navn: navn.as_deref().filter(|n| !n.is_empty()),
         prompt: prompt.as_deref().filter(|p| !p.is_empty()),
     };
-    let flagg_for_ny = fortsett.is_some() || navn.is_some() || prompt.is_some() || chat;
+    let flagg_for_ny = agent.is_some() || fortsett.is_some() || navn.is_some() || prompt.is_some() || chat;
 
     let res = match args.as_slice() {
         [] if !json && !flagg_for_ny => appen::åpne(),
@@ -65,7 +69,7 @@ fn main() {
 fn bruk() -> ! {
     eprintln!(
         "bruk: nerdr [--tui | liste | samtaler | ny <mappe> | ny --chat | ny --fortsett <id> [mappe] | diff [mappe | pr-lenke] | forklar | oppgrader [--ja]] [--json], eller nerdr --help\n      \
-         nerdr ny tar også --navn <navn> og -- <prompt>"
+         nerdr ny tar også --agent <claude|agy>, --navn <navn> og -- <prompt>"
     );
     std::process::exit(2);
 }
