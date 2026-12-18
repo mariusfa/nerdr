@@ -3,6 +3,7 @@
 //! each decides how to show it.
 
 pub mod agent;
+pub mod antigravity;
 pub mod claude_code;
 pub mod cleanup;
 pub mod dirs;

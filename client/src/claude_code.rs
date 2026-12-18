@@ -19,14 +19,16 @@ use serde::Deserialize;
 
 use crate::agent::Registered;
 use crate::id::ConversationId;
+use crate::terminal::AgentKind;
 use crate::time::Timestamp;
 
 const TAIL: u64 = 256 * 1024;
 
-/// A conversation Claude Code has a transcript of.
+/// A conversation an agent has a transcript or history entry for.
 #[derive(Debug, PartialEq)]
 pub struct Conversation {
     pub id: ConversationId,
+    pub agent: AgentKind,
     pub folder: PathBuf,
     pub title: String,
     pub changed: Timestamp,
@@ -197,7 +199,9 @@ fn without_markdown(line: &str) -> String {
 
 fn conversation(path: &Path, id: ConversationId, changed: SystemTime) -> Option<Conversation> {
     let (folder, title) = read_title(&tail(path)?)?;
-    folder.is_dir().then_some(Conversation { id, folder, title, changed: Timestamp::from_system(changed) })
+    folder
+        .is_dir()
+        .then_some(Conversation { id, agent: AgentKind::Claude, folder, title, changed: Timestamp::from_system(changed) })
 }
 
 fn tail(path: &Path) -> Option<String> {

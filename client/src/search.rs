@@ -1,6 +1,7 @@
 //! Searching for the folder or conversation a new Claude starts in. What the
 //! search field does with the keys is not here.
 
+use std::cmp::Reverse;
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -8,8 +9,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use std::{env, fs, mem, thread};
 
+use crate::antigravity::Antigravity;
 use crate::claude_code::ClaudeCode;
 use crate::id::ConversationId;
+use crate::terminal::AgentKind;
 use crate::text::{folder_name, with_tilde};
 use crate::time::{Timestamp, short_age};
 
@@ -71,8 +74,10 @@ pub struct Candidate {
     /// What is shown and searched in: the path with `~` for `$HOME`, or the
     /// folder name and the title of a conversation.
     pub label: String,
-    /// The conversation `claude --resume` continues.
+    /// The conversation `--resume` / `--conversation` continues.
     pub conversation: Option<ConversationId>,
+    /// Which agent owns the conversation, `None` for folders.
+    pub agent: Option<AgentKind>,
     /// How long since the conversation last changed.
     pub age: Option<String>,
 }
@@ -97,6 +102,7 @@ pub struct Search {
     read: HashSet<PathBuf>,
     roots: Roots,
     claude_code: ClaudeCode,
+    antigravity: Arc<Antigravity>,
     running: HashSet<ConversationId>,
     conversations: Vec<Candidate>,
     query: String,
@@ -116,11 +122,22 @@ impl Search {
     /// read before `read_in_background`, for without a disk cache the
     /// conversations alone take almost a second.
     pub fn new(conversations_mode: bool, claude_code: ClaudeCode, running: HashSet<ConversationId>, roots: Roots) -> Search {
+        Search::with_antigravity(conversations_mode, claude_code, Antigravity::from_env(), running, roots)
+    }
+
+    pub fn with_antigravity(
+        conversations_mode: bool,
+        claude_code: ClaudeCode,
+        antigravity: Antigravity,
+        running: HashSet<ConversationId>,
+        roots: Roots,
+    ) -> Search {
         Search {
             folders: Vec::new(),
             read: HashSet::new(),
             roots,
             claude_code,
+            antigravity: Arc::new(antigravity),
             running,
             conversations: Vec::new(),
             query: String::new(),
@@ -142,15 +159,21 @@ impl Search {
     /// started, so a folder you have just made is in.
     pub fn read_in_background(&self, send: impl Fn(Found) + Send + 'static) {
         let (roots, stop) = (self.roots.clone(), self.stop());
-        let (claude_code, running) = (self.claude_code.clone(), self.running.clone());
+        let (claude_code, antigravity, running) = (self.claude_code.clone(), self.antigravity.clone(), self.running.clone());
         let home = PathBuf::from(env::var("HOME").unwrap_or_default());
         thread::spawn(move || {
-            let used = claude_code.used_folders().into_iter().filter(|m| !is_hidden(m)).collect();
+            let mut seen_used = HashSet::new();
+            let used = claude_code
+                .used_folders()
+                .into_iter()
+                .chain(antigravity.used_folders())
+                .filter(|m| !is_hidden(m) && seen_used.insert(m.clone()))
+                .collect();
             send(Found::Folders(used, false));
             if stop.load(Ordering::Relaxed) {
                 return;
             }
-            send(Found::Conversations(read_conversations(&claude_code, &running)));
+            send(Found::Conversations(read_conversations(&claude_code, &antigravity, &running)));
             walk(roots.as_slice(), &home, &stop, |folders, done| send(Found::Folders(folders, done)));
         });
     }
@@ -192,7 +215,7 @@ impl Search {
         let from = self.folders.len();
         for folder in folders {
             if self.read.insert(folder.clone()) {
-                self.folders.push(Candidate { label: with_tilde(&folder), folder, conversation: None, age: None });
+                self.folders.push(Candidate { label: with_tilde(&folder), folder, conversation: None, agent: None, age: None });
             }
         }
         self.reading_folders &= !done;
@@ -269,15 +292,18 @@ impl Drop for Search {
     }
 }
 
-fn read_conversations(claude_code: &ClaudeCode, running: &HashSet<ConversationId>) -> Vec<Candidate> {
+fn read_conversations(claude_code: &ClaudeCode, antigravity: &Antigravity, running: &HashSet<ConversationId>) -> Vec<Candidate> {
     let now = Timestamp::now();
-    claude_code
-        .recent(CONVERSATIONS, running)
-        .into_iter()
+    let mut all = claude_code.recent(CONVERSATIONS, running);
+    all.extend(antigravity.recent(CONVERSATIONS, running));
+    all.sort_by_key(|c| Reverse(c.changed));
+    all.truncate(CONVERSATIONS);
+    all.into_iter()
         .map(|c| Candidate {
             label: format!("{}  {}", folder_name(&c.folder), c.title),
             age: Some(short_age(now.since(c.changed))),
             conversation: Some(c.id),
+            agent: Some(c.agent),
             folder: c.folder,
         })
         .collect()
@@ -422,7 +448,7 @@ mod tests {
 
     #[test]
     fn a_hit_in_the_last_part_of_the_path_stands_first() {
-        let folder = |label: &str| Candidate { folder: PathBuf::from(label), label: label.into(), conversation: None, age: None };
+        let folder = |label: &str| Candidate { folder: PathBuf::from(label), label: label.into(), conversation: None, agent: None, age: None };
         let p = |label: &str| candidate_score(&folder(label), "nettside").unwrap().0;
         assert!(p("~/git/mono/apps/nettside-blogg") > p("~/git/mono/apps/nettside-butikk/app"));
     }
@@ -476,7 +502,8 @@ mod tests {
         let line = format!("{{\"cwd\":\"{}\"}}\n{{\"type\":\"ai-title\",\"aiTitle\":\"Fiks testene\"}}\n", folder.display());
         fs::write(project.join("abc.jsonl"), line).unwrap();
         let mut search = Search::new(true, ClaudeCode::at(&dir), HashSet::new(), Roots::parse("~", Path::new("/h")));
-        search.receive(Found::Conversations(read_conversations(&ClaudeCode::at(&dir), &HashSet::new())), 0);
+        let agy = Antigravity::at(dir.join("agy"), dir.join("brain"));
+        search.receive(Found::Conversations(read_conversations(&ClaudeCode::at(&dir), &agy, &HashSet::new())), 0);
         search.set_query("fiks");
         let hit = search.hit(0).unwrap();
         assert_eq!((hit.label.as_str(), hit.conversation.as_ref().map(ConversationId::as_str)), ("nerdr  Fiks testene", Some("abc")));

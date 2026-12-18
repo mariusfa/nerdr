@@ -20,11 +20,15 @@ use crate::velger::Velger;
 use crate::utseende::Akse;
 
 impl App {
-    /// Starter Claude i en ny sesjon med navnet til mappa. Svaret kommer som en
+    /// Starter en agent i en ny sesjon med navnet til mappa. Svaret kommer som en
     /// terminal, og nerdr går inn i den.
     pub(crate) fn start_claude(&mut self, mappe: PathBuf, samtale: Option<&str>) {
+        self.start_agent(mappe, samtale, None);
+    }
+
+    pub(crate) fn start_agent(&mut self, mappe: PathBuf, samtale: Option<&str>, agent: Option<AgentKind>) {
         let samtale = samtale.and_then(ConversationId::parse);
-        let agent = if samtale.is_some() { AgentKind::Claude } else { AgentKind::from_env() };
+        let agent = agent.unwrap_or_else(|| if samtale.is_some() { AgentKind::Claude } else { AgentKind::from_env() });
         self.start(
             launch::claude(&mappe, Launch { agent, conversation: samtale.as_ref(), ..Launch::default() }),
             Svar::Startet,
@@ -98,9 +102,9 @@ impl App {
     /// Uten treff står velgeren åpen, så du kan søke på nytt.
     pub(crate) fn start_valgt(&mut self) {
         let Some(Popup::Velger(v)) = &self.popup else { return };
-        let Some((mappe, samtale)) = v.valgt().map(|k| (k.folder.clone(), k.conversation.clone())) else { return };
+        let Some((mappe, samtale, agent)) = v.valgt().map(|k| (k.folder.clone(), k.conversation.clone(), k.agent)) else { return };
         self.popup = None;
-        self.start_claude(mappe, samtale.as_ref().map(ConversationId::as_str));
+        self.start_agent(mappe, samtale.as_ref().map(ConversationId::as_str), agent);
     }
 
     pub(crate) fn spørsmål(&self) -> Option<&Spørsmål> {

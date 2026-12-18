@@ -3,6 +3,7 @@
 //! JSON-formatet har `versjon`. Felt legges til, men endres ikke, så det som
 //! leser det, ikke slutter å virke.
 
+use std::cmp::Reverse;
 use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::io::{self, Write};
@@ -10,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 use nerdr_client::agent::{Badge, Claude, ClaudeState, Group, Unseen};
+use nerdr_client::antigravity::Antigravity;
 use nerdr_client::claude_code::{ClaudeCode, Conversation};
 use nerdr_client::id::{ConversationId, TerminalId};
 use nerdr_client::launch::{self, ChatFolderError, Launch};
@@ -141,15 +143,32 @@ fn fane(alle: &[Terminal], t: &Terminal) -> usize {
 
 pub fn samtaler(som_json: bool) -> io::Result<()> {
     let claude_code = ClaudeCode::from_env();
+    let antigravity = Antigravity::from_env();
     let roster = match koble(IfDown::Leave)? {
         Some(mut c) => roster_fra(&mut c, &claude_code)?,
         None => Roster::default(),
     };
-    skriv(&samtaler_ut(&roster, &claude_code, som_json))
+    skriv(&samtaler_ut_alle(&roster, &claude_code, Some(&antigravity), som_json))
 }
 
+#[cfg(test)]
 pub(crate) fn samtaler_ut(roster: &Roster, claude_code: &ClaudeCode, som_json: bool) -> String {
-    let samtaler = claude_code.recent(CONVERSATIONS, &kjørende_samtaler(roster));
+    samtaler_ut_alle(roster, claude_code, None, som_json)
+}
+
+fn samtaler_ut_alle(
+    roster: &Roster,
+    claude_code: &ClaudeCode,
+    antigravity: Option<&Antigravity>,
+    som_json: bool,
+) -> String {
+    let kjørende = kjørende_samtaler(roster);
+    let mut samtaler = claude_code.recent(CONVERSATIONS, &kjørende);
+    if let Some(agy) = antigravity {
+        samtaler.extend(agy.recent(CONVERSATIONS, &kjørende));
+        samtaler.sort_by_key(|s| Reverse(s.changed));
+        samtaler.truncate(CONVERSATIONS);
+    }
 
     if som_json {
         return format!("{}\n", samtaler_json(&samtaler));
@@ -167,16 +186,19 @@ pub(crate) fn samtaler_ut(roster: &Roster, claude_code: &ClaudeCode, som_json: b
 
 /// Uten `mappe` fortsettes samtalen i mappa den hørte til.
 pub fn ny(mappe: Option<&str>, valg: Valg, som_json: bool) -> io::Result<()> {
-    let agent = match valg.agent {
-        Some(a) => AgentKind::parse(a)
-            .ok_or_else(|| io::Error::other(format!("{a} er ikke en kjent agent (bruk claude eller agy)")))?,
-        None => AgentKind::from_env(),
-    };
+    let valgt_agent = valg
+        .agent
+        .map(|a| {
+            AgentKind::parse(a)
+                .ok_or_else(|| io::Error::other(format!("{a} er ikke en kjent agent (bruk claude eller agy)")))
+        })
+        .transpose()?;
     let samtale = valg
         .samtale
         .map(|id| ConversationId::parse(id).ok_or_else(|| io::Error::other(format!("{id} er ikke en id for en samtale"))))
         .transpose()?;
     let claude_code = ClaudeCode::from_env();
+    let antigravity = Antigravity::from_env();
     // Uten start, så en feil i argumentene ikke starter en kjerne.
     let mut forbindelse = koble(IfDown::Leave)?;
     let roster = match forbindelse.as_mut() {
@@ -188,12 +210,14 @@ pub fn ny(mappe: Option<&str>, valg: Valg, som_json: bool) -> io::Result<()> {
     {
         return Err(io::Error::other(format!("samtalen {id} kjører alt, i {}", t.id)));
     }
+    let funnet = samtale.as_ref().and_then(|id| claude_code.find(id).or_else(|| antigravity.find(id)));
+    let agent = valgt_agent.or_else(|| funnet.as_ref().map(|s| s.agent)).unwrap_or_else(AgentKind::from_env);
     let mappe: PathBuf = match (mappe, &samtale) {
         (Some(mappe), _) => {
             fs::canonicalize(mappe).map_err(|feil| io::Error::other(format!("fant ikke mappa {mappe}: {feil}")))?
         }
         (None, Some(id)) => {
-            claude_code.find(id).ok_or_else(|| io::Error::other(format!("fant ingen samtale med id {id}")))?.folder
+            funnet.ok_or_else(|| io::Error::other(format!("fant ingen samtale med id {id}")))?.folder
         }
         (None, None) => unreachable!("main krever mappe eller --fortsett"),
     };
@@ -328,7 +352,7 @@ fn liste_json(oppføringer: &[&Oppføring]) -> Value {
 fn samtaler_json(samtaler: &[Conversation]) -> Value {
     let samtaler: Vec<_> = samtaler
         .iter()
-        .map(|s| json!({ "id": s.id, "mappe": s.folder, "tittel": s.title, "endret": s.changed.millis() }))
+        .map(|s| json!({ "id": s.id, "agent": s.agent.as_str(), "mappe": s.folder, "tittel": s.title, "endret": s.changed.millis() }))
         .collect();
     json!({ "versjon": VERSJON, "samtaler": samtaler })
 }
@@ -461,6 +485,7 @@ mod tester {
     fn samtaler_json_har_kontraktens_felt() {
         let s = Conversation {
             id: ConversationId::parse("00000000-0000-0000-0000-000000000000").unwrap(),
+            agent: AgentKind::Claude,
             folder: PathBuf::from("/nonexistent/nerdr"),
             title: "Fiks testene".to_string(),
             changed: Timestamp::from_millis(1_700_000_000_000),
@@ -471,7 +496,8 @@ mod tester {
         assert_eq!(nøkler(&v), ["samtaler", "versjon"]);
         assert_eq!(v["versjon"], 1);
         let e = &v["samtaler"][0];
-        assert_eq!(nøkler(e), ["endret", "id", "mappe", "tittel"]);
+        assert_eq!(nøkler(e), ["agent", "endret", "id", "mappe", "tittel"]);
+        assert_eq!(e["agent"], "claude");
         assert_eq!(e["endret"], 1_700_000_000_000u64);
         assert_eq!(e["mappe"], "/nonexistent/nerdr");
         assert_eq!(e["tittel"], "Fiks testene");
