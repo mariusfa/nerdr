@@ -7,6 +7,7 @@ use gpui::{App, Context, FocusHandle, Focusable, Pixels, Point, SharedString, Si
 use nerdr_core_protocol::input::{InputEvent, InputParams, Key, KeyAction, KeyEvent};
 use nerdr_core_protocol::methods::{DisplaySet, EventsSubscribe, Empty, TerminalInput, TerminalStart, TerminalStop};
 use nerdr_core_protocol::terminal::{IdParams, StartParams};
+use nerdr_client::antigravity::{self, Antigravity};
 use nerdr_client::claude_code::last_reply;
 use nerdr_client::id::{ConversationId, SessionId, TerminalId};
 use nerdr_client::link::Message;
@@ -100,6 +101,7 @@ pub struct TerminalView {
     pub marked: Option<String>,
     pub picker: Option<crate::picker::Picker>,
     claude_code: nerdr_client::claude_code::ClaudeCode,
+    antigravity: Antigravity,
     pub task: Option<crate::task::Task>,
     pub search: Option<crate::search::AgentSearch>,
     pub settings: Option<crate::settings::Panel>,
@@ -212,6 +214,7 @@ impl TerminalView {
             marked: None,
             picker: None,
             claude_code: nerdr_client::claude_code::ClaudeCode::from_env(),
+            antigravity: Antigravity::from_env(),
             task: None,
             search: None,
             settings: None,
@@ -336,13 +339,25 @@ impl TerminalView {
         let mut kept = std::collections::HashMap::new();
         for c in &mut self.terminals {
             let Some(id) = self.roster.registered(&c.id).map(|r| r.conversation.clone()) else { continue };
+            let is_agy = c.agent == Some(AgentKind::Antigravity);
             let file = match self.replies.remove(&id) {
                 Some((file, changed, said)) => Some((file, changed, said)),
-                None => self.claude_code.transcript(&id).map(|f| (f, std::time::UNIX_EPOCH, None)),
+                None => {
+                    let path = if is_agy {
+                        self.antigravity.transcript(&id).or_else(|| self.claude_code.transcript(&id))
+                    } else {
+                        self.claude_code.transcript(&id).or_else(|| self.antigravity.transcript(&id))
+                    };
+                    path.map(|f| (f, std::time::UNIX_EPOCH, None))
+                }
             };
             let Some((file, changed, said)) = file else { continue };
             let now = std::fs::metadata(&file).and_then(|m| m.modified()).unwrap_or(changed);
-            let said = if now != changed { last_reply(&file) } else { said };
+            let said = if now != changed {
+                if is_agy { antigravity::last_reply(&file).or_else(|| last_reply(&file)) } else { last_reply(&file) }
+            } else {
+                said
+            };
             c.said = said.clone();
             kept.insert(id, (file, now, said));
         }
@@ -358,7 +373,7 @@ impl TerminalView {
             Some(value) => Roots::parse(&value, &std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default())),
             None => Roots::from_env(),
         };
-        let picker = Picker::new(Search::new(resume, self.claude_code.clone(), running, roots), self.agent);
+        let picker = Picker::new(Search::with_antigravity(resume, self.claude_code.clone(), self.antigravity.clone(), running, roots), self.agent);
         let (tx, mut rx) = futures::channel::mpsc::unbounded();
         picker.search.read_in_background(move |found| {
             let _ = tx.unbounded_send(found);
@@ -387,9 +402,11 @@ impl TerminalView {
         let Some(p) = &mut self.picker else { return };
         p.field.selected = i;
         let chosen_agent = p.agent;
-        let Some((folder, conversation)) = p.search.hit(i).map(|k| (k.folder.clone(), k.conversation.clone())) else { return };
+        let Some((folder, conversation, conv_agent)) = p.search.hit(i).map(|k| (k.folder.clone(), k.conversation.clone(), k.agent)) else {
+            return;
+        };
         self.picker = None;
-        let agent = if conversation.is_some() { AgentKind::Claude } else { chosen_agent };
+        let agent = conv_agent.unwrap_or(chosen_agent);
         self.start(launch::claude(&folder, Launch { agent, conversation: conversation.as_ref(), ..Launch::default() }), window, cx);
     }
 

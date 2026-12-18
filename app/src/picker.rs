@@ -139,6 +139,16 @@ pub fn render(view: &TerminalView, picker: &Picker, cx: &mut Context<TerminalVie
                     .text_ellipsis()
                     .child(StyledText::new(SharedString::from(text)).with_highlights(highlights)),
             )
+            .children((t.candidate.agent == Some(AgentKind::Antigravity)).then(|| {
+                div()
+                    .flex_none()
+                    .px(px(4.0))
+                    .rounded(px(4.0))
+                    .bg(l.selected)
+                    .text_color(l.dim)
+                    .text_size(px(10.5))
+                    .child("agy")
+            }))
             .children(t.candidate.age.clone().map(|a| div().flex_none().text_color(l.dim).text_size(px(11.5)).child(a)))
             .on_mouse_down(
                 MouseButton::Left,
@@ -222,6 +232,7 @@ mod tests {
             folder: label.into(),
             label: label.into(),
             conversation: conversation.and_then(nerdr_client::id::ConversationId::parse),
+            agent: conversation.map(|_| AgentKind::Claude),
             age: None,
         };
         assert_eq!(dim_until(&k("~/git/nerdr", None)), 6);
