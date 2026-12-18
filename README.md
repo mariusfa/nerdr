@@ -67,8 +67,10 @@ Krysset på et kort stopper Claude-en med en gang, uten å spørre.
 ## Godt å vite
 
 - nerdr støtter både Claude Code (`claude`) og Antigravity CLI (`agy`). Velg
-  agent under Innstillinger (`Cmd+,` → Oppstart → Agent), sett `NERDR_AGENT=agy`
-  i miljøet, eller bruk `nerdr ny <mappe> --agent agy`.
+  standardagent under Innstillinger (`Cmd+,` → Oppstart → Agent), trykk `Tab` i
+  `Cmd+N` / `Cmd+Shift+N` for å bytte for én sesjon, sett `NERDR_AGENT=agy` i
+  miljøet, eller bruk `nerdr ny <mappe> --agent agy`. Tidligere samtaler fra begge
+  agenter vises i `Cmd+R` og `nerdr samtaler`.
 - nerdr ser bare agenter som er startet i nerdr (eller sender OSC 7501-status i en nerdr-terminal).
 - Mappevelgeren søker i mappene du har brukt Claude i og under `~`.
   `NERDR_MAPPER=~/git:~/kode` i skallets oppstartsfil gjør at den bare søker der.

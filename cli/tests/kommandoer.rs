@@ -58,6 +58,8 @@ impl Miljø {
             // Ingen test skal starte en kjerne selv.
             .env("NERDR_CORE", "/finnes/ikke/nerdr-core")
             .env("CLAUDE_CONFIG_DIR", &self.konfig)
+            .env("AGY_CLI_DIR", self.rot.join("agy-cli"))
+            .env("AGY_BRAIN_DIR", self.rot.join("agy-brain"))
             .env("SHELL", &self.skall)
             .output()
             .unwrap()
@@ -167,10 +169,12 @@ fn ugyldige_argumenter_gir_feil_uten_å_starte_noe() {
     let ukjent = m.nerdr(&kjerne.socket, &["ny", "--fortsett", "finnes-ikke"]);
     let ugyldig = m.nerdr(&kjerne.socket, &["ny", mappe.to_str().unwrap(), "--fortsett", "abc; ls"]);
     let uten_mappe = m.nerdr(&kjerne.socket, &["ny", "/finnes/ikke"]);
+    let ukjent_agent = m.nerdr(&kjerne.socket, &["ny", mappe.to_str().unwrap(), "--agent", "ukjent"]);
 
     assert!(tekst(&ukjent).contains("fant ingen samtale med id finnes-ikke"), "{}", tekst(&ukjent));
     assert!(tekst(&ugyldig).contains("er ikke en id for en samtale"), "{}", tekst(&ugyldig));
     assert!(tekst(&uten_mappe).contains("fant ikke mappa /finnes/ikke"), "{}", tekst(&uten_mappe));
+    assert!(tekst(&ukjent_agent).contains("er ikke en kjent agent"), "{}", tekst(&ukjent_agent));
     assert_eq!(m.json(&kjerne.socket, &["liste", "--json"])["sesjoner"], serde_json::json!([]));
 }
 
@@ -199,4 +203,77 @@ fn et_ukjent_flagg_gir_bruken() {
 
     assert_eq!(ut.status.code(), Some(2));
     assert!(tekst(&ut).contains("bruk: nerdr"), "{}", tekst(&ut));
+}
+
+#[test]
+fn ny_med_agent_agy_starter_antigravity_og_viser_agent_i_liste() {
+    let m = Miljø::ny("agy");
+    let kjerne = IsolatedCore::start();
+    let mappe = m.mappe("prosjekt");
+    let logg = m.rot.join("agy-args.txt");
+    let falsk = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/falsk-claude.sh");
+    fs::write(
+        &m.skall,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > {}\nprintf 'OSC=%s\\n' \"$AGY_CLI_OSC7501\" >> {}\nshift 5\nprintf '\\033]7501;state=blocked:kind=permission:app=agy\\007'\nexec /bin/sh {} \"$@\"\n",
+            logg.display(),
+            logg.display(),
+            falsk.display()
+        ),
+    )
+    .unwrap();
+
+    let ny = m.json(&kjerne.socket, &["ny", mappe.to_str().unwrap(), "--agent", "agy", "--json", "--navn", "agy-test", "--", "fiks dette"]);
+    assert_eq!(ny["sesjon"], "agy-test");
+
+    let liste = vent_på_liste(&m, &kjerne.socket, |l| l["sesjoner"][0]["merke"] == "spør");
+    let s = &liste["sesjoner"][0];
+    assert_eq!(s["agent"], "agy");
+    assert_eq!(s["sesjon"], "agy-test");
+
+    let registrert = fs::read_to_string(&logg).unwrap();
+    assert!(registrert.contains("agy\n-i\nfiks dette\n"), "{registrert}");
+    assert!(registrert.contains("OSC=on\n"), "{registrert}");
+}
+
+#[test]
+fn samtaler_viser_antigravity_og_fortsett_velger_agy() {
+    let m = Miljø::ny("agy-samtale");
+    let kjerne = IsolatedCore::start();
+    let mappe = m.mappe("prosjekt");
+    let agy_cli = m.rot.join("agy-cli");
+    fs::create_dir_all(&agy_cli).unwrap();
+    let conv_id = "22222222-2222-2222-2222-222222222222";
+    fs::write(
+        agy_cli.join("history.jsonl"),
+        format!(
+            r#"{{"conversationId":"{conv_id}","workspace":"{}","display":"Bygg agy-støtte","timestamp":1700000000000}}"#,
+            mappe.display()
+        ),
+    )
+    .unwrap();
+
+    let samtaler = m.json(&kjerne.socket, &["samtaler", "--json"]);
+    assert_eq!(samtaler["samtaler"][0]["id"], conv_id);
+    assert_eq!(samtaler["samtaler"][0]["agent"], "agy");
+
+    let logg = m.rot.join("agy-resume.txt");
+    let falsk = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/falsk-claude.sh");
+    fs::write(
+        &m.skall,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > {}\nshift 5\nprintf '\\033]7501;state=idle:app=agy\\007'\nexec /bin/sh {} \"$@\"\n",
+            logg.display(),
+            falsk.display()
+        ),
+    )
+    .unwrap();
+
+    let ny = m.json(&kjerne.socket, &["ny", "--fortsett", conv_id, "--json"]);
+    assert_eq!(ny["mappe"], mappe.to_str().unwrap());
+    let liste = vent_på_liste(&m, &kjerne.socket, |l| l["sesjoner"][0]["tilstand"] == "klar");
+    assert_eq!(liste["sesjoner"][0]["agent"], "agy");
+
+    let registrert = fs::read_to_string(&logg).unwrap();
+    assert!(registrert.contains(&format!("agy\n--conversation\n{conv_id}\n")), "{registrert}");
 }

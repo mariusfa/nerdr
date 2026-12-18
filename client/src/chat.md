@@ -16,11 +16,12 @@ med `ls` og `find` når oppgaven ikke sier hvor.
 
 Du er terminal `$NERDR_CORE_TERMINAL`.
 
-- **Se hvem som kjører:** `nerdr liste --json` gir `tilstand`, `mappe`, `samtale`
-  og `terminal`.
+- **Se hvem som kjører:** `nerdr liste --json` gir `tilstand`, `mappe`, `samtale`,
+  `agent` og `terminal`.
 - **Starte:** `nerdr ny <mappe> --json --navn "<kort navn>" -- "<oppgaven>"` gir
-  terminalen, med navnet i agentlista og oppgaven som første melding.
-  `nerdr ny --fortsett <id>` fortsetter en samtale fra `nerdr samtaler`.
+  terminalen, med navnet i agentlista og oppgaven som første melding. Bruk
+  `--agent agy` eller `--agent claude` for å velge agent.
+  `nerdr ny --fortsett <id>` fortsetter en samtale fra `nerdr samtaler` med riktig agent.
 - **Lese:** `nerdr-core read <terminal> --lines 200` gir skjermen. Hele samtalen
   ligger i `~/.claude/projects/<mappe med / og . byttet til ->/<samtale>.jsonl`,
   og svaret står sist.
