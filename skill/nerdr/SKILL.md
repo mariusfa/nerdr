@@ -11,18 +11,21 @@ Du er terminal !`printenv NERDR_CORE_TERMINAL`. Claude-ene i kjernen:
 Står det panes som `%4` over, er `nerdr` i PATH en gammel versjon for tmux.
 Si fra til brukeren, og bruk ikke tmux.
 
-- **Lese:** `nerdr liste --json` gir `tilstand`, `mappe`, `samtale` og
-  `terminal`. `forelder` er terminalen til Claude-en som startet den med
+- **Lese:** `nerdr liste --json` gir `tilstand`, `mappe`, `samtale`, `agent` og
+  `terminal`. `forelder` er terminalen til agenten som startet den med
   `nerdr ny`, så de med din terminal der er de du har startet.
   `nerdr-core read <terminal> --lines 200` gir skjermen. Hele samtalen ligger i
-  `~/.claude/projects/<mappe med / og . byttet til ->/<samtale>.jsonl`, og
+  `~/.claude/projects/<mappe med / og . byttet til ->/<samtale>.jsonl` for Claude Code,
+  eller `~/.gemini/antigravity/brain/<samtale>/.system_generated/logs/transcript.jsonl` for Antigravity CLI, og
   svaret står sist.
 - **Sende:** `nerdr-core send <terminal> "<tekst>" --enter`. Skriv på én linje,
   for et linjeskift sender meldingen.
 - **Starte:** `nerdr ny <mappe> --json --navn "<kort navn>" -- "<oppgaven>"`
-  gir terminalen, med navnet i agentlista og oppgaven som første melding. Den
-  får deg som `forelder`, og i nerdr-app står den under deg når kull er slått
-  på. `nerdr ny --fortsett <id>` fortsetter en samtale fra `nerdr samtaler`.
+  gir terminalen, med navnet i agentlista og oppgaven som første melding. Bruk
+  `--agent agy` eller `--agent claude` for å velge agent (standard fra `NERDR_AGENT`,
+  ellers `claude`). Den får deg som `forelder`, og i nerdr-app står den under deg
+  når kull er slått på. `nerdr ny --fortsett <id>` fortsetter en samtale fra
+  `nerdr samtaler` med riktig agent.
 - **Diff:** `nerdr diff`, `nerdr diff <mappe>` eller `nerdr diff <lenke til en PR>`
   viser diffen i nerdr-app i terminalen din, og kommentarene brukeren skriver
   der, kommer til deg som meldinger. Bruk den når brukeren vil se over
